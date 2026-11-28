@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pinchbowl.images import clear_list_thumbs, forget_list_thumb
 from pinchbowl.models import GroceryItem, Recipe
+from pinchbowl.pantry_search import recipe_matches_all, token_variants
 from pinchbowl.paths import images_dir
 from pinchbowl.urls import canonicalize_url
 
@@ -334,6 +335,58 @@ class Store:
         order = f"ORDER BY created_at {direction}, id ASC"
         sql = f"SELECT DISTINCT recipes.* FROM recipes {join}{where} {order}"
         return [self._row_to_recipe(r) for r in run(sql)]
+
+    @staticmethod
+    def _fts_token_or_query(token: str) -> str | None:
+        """FTS OR of prefix variants for one pantry token (no parentheses)."""
+        prefixes: list[str] = []
+        seen: set[str] = set()
+        for variant in sorted(token_variants(token)):
+            cleaned = _FTS_SPECIAL.sub("", variant).strip("-")
+            if not cleaned or cleaned in seen:
+                continue
+            seen.add(cleaned)
+            prefixes.append(f"{cleaned}*")
+        if not prefixes:
+            return None
+        return " OR ".join(prefixes)
+
+    def list_recipes_matching_tokens(self, tokens: list[str]) -> list[Recipe]:
+        """Recipes matching every token on title, ingredients, or tags."""
+        required = [t.strip() for t in tokens if t and t.strip()]
+        if not required:
+            return []
+        candidate_ids: set[int] | None = None
+        for token in required:
+            match = self._fts_token_or_query(token)
+            if match is None:
+                return []
+            sql = (
+                "SELECT DISTINCT recipes.id FROM recipes "
+                "INNER JOIN recipes_fts ON recipes_fts.rowid = recipes.id "
+                "WHERE recipes_fts MATCH ?"
+            )
+            try:
+                rows = self.conn.execute(sql, (match,)).fetchall()
+            except sqlite3.OperationalError:
+                return []
+            ids = {int(r["id"]) for r in rows}
+            candidate_ids = ids if candidate_ids is None else candidate_ids & ids
+            if not candidate_ids:
+                return []
+        placeholders = ",".join("?" for _ in candidate_ids)
+        rows = self.conn.execute(
+            f"SELECT * FROM recipes WHERE id IN ({placeholders})",
+            tuple(candidate_ids),
+        ).fetchall()
+        hits: list[Recipe] = []
+        for row in rows:
+            recipe = self._row_to_recipe(row)
+            if recipe_matches_all(
+                recipe.title, recipe.ingredients, list(recipe.tags), required
+            ):
+                hits.append(recipe)
+        return hits
 
     def upsert_recipe(
         self,

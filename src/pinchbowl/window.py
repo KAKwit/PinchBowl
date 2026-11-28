@@ -21,6 +21,12 @@ from pinchbowl.images import apply_mapped_image
 from pinchbowl.mela import MelaExportSession, MelaImportSession
 from pinchbowl.mela_watch import MelaWatch
 from pinchbowl.models import Recipe
+from pinchbowl.pantry_search import (
+    active_tokens,
+    commit_terms,
+    matched_token_labels,
+    merge_chips,
+)
 from pinchbowl.paths import APP_NAME, version
 from pinchbowl.portals import copy_text, open_uri, share_uri
 from pinchbowl.preferences import PreferencesDialog
@@ -56,7 +62,9 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.settings = settings
         self._filter = ("all", None)
         self._query = ""
+        self._chips: list[str] = []
         self._search_ids: set[int] | None = None
+        self._updating_search = False
         self._recent_ids: set[int] = set()
         self._current_id: int | None = None
         self._width_save = None
@@ -87,9 +95,14 @@ class PinchBowlWindow(Adw.ApplicationWindow):
 
         # Recipe list column
         self.search = Gtk.SearchEntry()
-        self.search.set_placeholder_text("Search recipes")
+        self.search.set_placeholder_text("Search recipe or ingredients")
         self.search.set_hexpand(True)
         self.search.connect("search-changed", self._on_search)
+        self.search.connect("activate", self._on_search_activate)
+        self.search.connect("stop-search", self._on_stop_search)
+        search_keys = Gtk.EventControllerKey()
+        search_keys.connect("key-pressed", self._on_search_key_pressed)
+        self.search.add_controller(search_keys)
 
         add_btn = Gtk.Button(icon_name="list-add-symbolic")
         add_btn.add_css_class("flat")
@@ -135,9 +148,16 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.list_header.pack_end(add_btn)
         self.list_header.pack_end(self.sort_btn)
 
-        search_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.chip_box = Adw.WrapBox()
+        self.chip_box.add_css_class("pb-search-chips")
+        self.chip_box.set_child_spacing(6)
+        self.chip_box.set_line_spacing(6)
+        self.chip_box.set_visible(False)
+
+        search_bar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         search_bar.add_css_class("pb-search-bar")
         search_bar.append(self.search)
+        search_bar.append(self.chip_box)
 
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -587,11 +607,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         recipes = self.store.list_recipes(filter_key="all", query="")
         recent = sorted(recipes, key=lambda r: r.updated_at, reverse=True)[:20]
         self._recent_ids = {r.id for r in recent}
-        if self._query.strip():
-            hits = self.store.list_recipes(filter_key="all", query=self._query)
-            self._search_ids = {r.id for r in hits}
-        else:
-            self._search_ids = None
+        self._refresh_search_ids()
 
         self._selecting = True
         while (row := self.list.get_row_at_index(0)) is not None:
@@ -600,6 +616,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             self.list.append(RecipeRow(recipe))
         self._selecting = False
         self._apply_list_view()
+        self._update_match_hints()
 
     def _apply_list_view(self) -> None:
         """Re-filter/sort existing rows — used for sidebar, search, and sort changes."""
@@ -749,17 +766,136 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     def _on_tags_expanded_changed(self, expanded: bool) -> None:
         self.settings.update(sidebar_tags_expanded=expanded, notify=False)
 
-    def _on_search(self, entry: Gtk.SearchEntry) -> None:
+    def _active_search_tokens(self) -> list[str]:
+        return active_tokens(self._chips, self._query)
+
+    def _refresh_search_ids(self) -> None:
+        tokens = self._active_search_tokens()
+        if not tokens:
+            self._search_ids = None
+            return
+        if len(tokens) == 1:
+            hits = self.store.list_recipes(filter_key="all", query=tokens[0])
+        else:
+            hits = self.store.list_recipes_matching_tokens(tokens)
+        self._search_ids = {r.id for r in hits}
+
+    def _update_match_hints(self) -> None:
+        tokens = self._active_search_tokens()
+        multi = len(tokens) >= 2
+        index = 0
+        while (row := self.list.get_row_at_index(index)) is not None:
+            index += 1
+            if not isinstance(row, RecipeRow):
+                continue
+            if not multi or (
+                self._search_ids is not None and row.recipe_id not in self._search_ids
+            ):
+                row.set_match_hint(None)
+                continue
+            matched = matched_token_labels(
+                row.title, row.ingredients, row.tags, tokens
+            )
+            if matched:
+                row.set_match_hint("Matches: " + ", ".join(matched))
+            else:
+                row.set_match_hint(None)
+
+    def _rebuild_chip_tray(self) -> None:
+        while (child := self.chip_box.get_first_child()) is not None:
+            self.chip_box.remove(child)
+        for chip in self._chips:
+            self.chip_box.append(self._make_search_chip(chip))
+        self.chip_box.set_visible(bool(self._chips))
+
+    def _make_search_chip(self, label: str) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        box.add_css_class("pb-search-chip")
+        box.set_valign(Gtk.Align.CENTER)
+        text = Gtk.Label(label=label, xalign=0)
+        text.set_ellipsize(Pango.EllipsizeMode.END)
+        text.set_max_width_chars(18)
+        close = Gtk.Button(icon_name="window-close-symbolic")
+        close.add_css_class("flat")
+        close.add_css_class("circular")
+        close.set_tooltip_text(f"Remove {label}")
+        close.connect("clicked", self._on_remove_chip, label)
+        box.append(text)
+        box.append(close)
+        return box
+
+    def _on_remove_chip(self, _button: Gtk.Button, label: str) -> None:
+        key = label.casefold()
+        self._chips = [c for c in self._chips if c.casefold() != key]
+        self._rebuild_chip_tray()
+        self._refresh_search_ids()
+        self._apply_list_view()
+        self._update_match_hints()
+
+    def _clear_search_state(self, *, clear_entry: bool = True) -> None:
+        self._chips = []
+        self._rebuild_chip_tray()
+        if clear_entry:
+            self._updating_search = True
+            self.search.set_text("")
+            self._updating_search = False
+        self._query = ""
+        self._search_ids = None
+
+    def _on_stop_search(self, _entry: Gtk.SearchEntry) -> None:
+        self._clear_search_state(clear_entry=True)
         if self._filter[0] in ("groceries", "ai_generate"):
             return
-        self._query = entry.get_text()
-        q = self._query.strip()
-        if q:
-            hits = self.store.list_recipes(filter_key="all", query=q)
-            self._search_ids = {r.id for r in hits}
-        else:
-            self._search_ids = None
         self._apply_list_view()
+        self._update_match_hints()
+
+    def _on_search_key_pressed(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        _state: Gdk.ModifierType,
+    ) -> bool:
+        if keyval != Gdk.KEY_BackSpace:
+            return False
+        if self.search.get_text():
+            return False
+        if not self._chips:
+            return False
+        self._chips.pop()
+        self._rebuild_chip_tray()
+        self._refresh_search_ids()
+        if self._filter[0] not in ("groceries", "ai_generate"):
+            self._apply_list_view()
+            self._update_match_hints()
+        return True
+
+    def _on_search(self, entry: Gtk.SearchEntry) -> None:
+        if self._updating_search:
+            return
+        self._query = entry.get_text()
+        if self._filter[0] in ("groceries", "ai_generate"):
+            return
+        self._refresh_search_ids()
+        self._apply_list_view()
+        self._update_match_hints()
+
+    def _on_search_activate(self, entry: Gtk.SearchEntry) -> None:
+        """Enter commits the current text as one or more ingredient chips."""
+        terms = commit_terms(entry.get_text())
+        if not terms:
+            return
+        self._chips = merge_chips(self._chips, terms)
+        self._rebuild_chip_tray()
+        self._updating_search = True
+        entry.set_text("")
+        self._updating_search = False
+        self._query = ""
+        if self._filter[0] in ("groceries", "ai_generate"):
+            return
+        self._refresh_search_ids()
+        self._apply_list_view()
+        self._update_match_hints()
 
     def _on_row_selected(self, _list: Gtk.ListBox, row: Gtk.ListBoxRow | None) -> None:
         if self._selecting or row is None:
@@ -892,9 +1028,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             return
         self._filter = ("all", None)
         self.sidebar.select_filter("all")
-        self.search.set_text("")
-        self._query = ""
-        self._search_ids = None
+        self._clear_search_state(clear_entry=True)
         self._current_id = recipe_id
         self._sync_selection_actions()
         self._show_recipes()
@@ -908,7 +1042,23 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._filter = ("all", None)
         self.sidebar.select_filter("all")
         self._show_recipes()
-        self.search.set_text(query)
+        self._chips = []
+        raw = query or ""
+        # Shell / D-Bus may pass comma-separated terms; commit them as chips.
+        terms = commit_terms(raw) if "," in raw else []
+        if len(terms) >= 2:
+            self._chips = merge_chips([], terms)
+            self._rebuild_chip_tray()
+            self._updating_search = True
+            self.search.set_text("")
+            self._updating_search = False
+            self._query = ""
+            self._refresh_search_ids()
+            self._apply_list_view()
+            self._update_match_hints()
+        else:
+            self._rebuild_chip_tray()
+            self.search.set_text(raw)
         self.present()
 
     def _timer_recipe_title(self) -> str:

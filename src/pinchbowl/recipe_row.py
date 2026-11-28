@@ -41,6 +41,8 @@ class RecipeRow(Gtk.ListBoxRow):
         # Cached for ListBox filter/sort without hitting SQLite again.
         self.favorite = recipe.favorite
         self.tags = list(recipe.tags)
+        self.title = recipe.title
+        self.ingredients = recipe.ingredients or ""
         self.sort_title = recipe.title.casefold()
         self.created_at = recipe.created_at
         self.updated_at = recipe.updated_at
@@ -125,6 +127,15 @@ class RecipeRow(Gtk.ListBoxRow):
         if meta.get_first_child() is not None:
             col.append(meta)
 
+        self._match_hint = Gtk.Label(xalign=0)
+        self._match_hint.add_css_class("dim-label")
+        self._match_hint.add_css_class("caption")
+        self._match_hint.add_css_class("pb-row-match-hint")
+        self._match_hint.set_ellipsize(Pango.EllipsizeMode.END)
+        self._match_hint.set_hexpand(True)
+        self._match_hint.set_visible(False)
+        col.append(self._match_hint)
+
         description = " ".join((recipe.description or "").split())
         if description:
             snippet = Gtk.Label(label=description, xalign=0)
@@ -140,6 +151,15 @@ class RecipeRow(Gtk.ListBoxRow):
 
         root.append(col)
         self.set_child(root)
+
+    def set_match_hint(self, text: str | None) -> None:
+        label = (text or "").strip()
+        if not label:
+            self._match_hint.set_visible(False)
+            self._match_hint.set_text("")
+            return
+        self._match_hint.set_text(label)
+        self._match_hint.set_visible(True)
 
     def _set_image(self, path: str) -> None:
         self._image_path = path or ""

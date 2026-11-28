@@ -78,6 +78,30 @@ def test_fts_prefix_and_special_chars(store: Store) -> None:
     assert store.list_recipes(query="Tomato*")  # sanitized, still finds
 
 
+def test_multi_ingredient_and_with_plurals(store: Store) -> None:
+    keep = store.upsert_recipe(
+        title="Stir Fry",
+        ingredients="2 chicken thighs\n1 capsicum\n3 garlic cloves",
+        instructions="stir",
+        tags=["dinner"],
+    )
+    store.upsert_recipe(
+        title="Chicken Soup",
+        ingredients="chicken\nstock",
+        instructions="simmer",
+    )
+    store.upsert_recipe(
+        title="Tomato Salad",
+        ingredients="tomatoes\ncapsicum",
+        instructions="toss",
+    )
+    # Plural query forms still AND-match singular ingredient lines.
+    hits = store.list_recipes_matching_tokens(["chickens", "capsicums"])
+    assert [r.id for r in hits] == [keep.id]
+    # Missing second ingredient excludes the soup.
+    assert store.list_recipes_matching_tokens(["chicken", "capsicum", "beef"]) == []
+
+
 def test_fts_rebuild_on_open(tmp_xdg: Path) -> None:
     from pinchbowl.paths import recipes_db_path
 

@@ -54,6 +54,38 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.65" date="2026-11-28">
+      <description>
+        <p>
+          Exit immediately when closing the window from a normal launch;
+          keep the search-provider inactivity timeout for service mode only.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.64" date="2026-11-28">
+      <description>
+        <p>
+          Remove the pantry quick-pick button beside search; add ingredient
+          chips with Enter in the search field.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.63" date="2026-11-28">
+      <description>
+        <p>
+          Commit pantry ingredient chips with Enter instead of commas
+          (comma-separated pastes still split when you press Enter).
+        </p>
+      </description>
+    </release>
+    <release version="1.0.62" date="2026-11-28">
+      <description>
+        <p>
+          Filter the library by multiple ingredients with comma-to-chip
+          pantry search, including simple singular/plural matching.
+        </p>
+      </description>
+    </release>
     <release version="1.0.61" date="2026-11-28">
       <description>
         <p>

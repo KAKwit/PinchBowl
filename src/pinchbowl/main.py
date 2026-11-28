@@ -33,10 +33,14 @@ class Application(Adw.Application):
         self.settings = Settings()
         self._base_css = Gtk.CssProvider()
         self._search_provider: SearchProvider | None = None
-        self.set_inactivity_timeout(10_000)
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
+        # Only headless --gapplication-service launches should linger after the
+        # last client; a normal windowed run must exit as soon as the window
+        # closes (inactivity_timeout also delays that path).
+        if self.get_flags() & Gio.ApplicationFlags.IS_SERVICE:
+            self.set_inactivity_timeout(10_000)
         self._load_base_css()
         display = Gdk.Display.get_default()
         icons = data_dir() / "icons"
