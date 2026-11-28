@@ -28,6 +28,7 @@ def test_parse_melarecipe_fields(tmp_xdg: Path) -> None:
         "prepTime": "10min",
         "cookTime": "30min",
         "link": "https://example.test/cake?utm_medium=share",
+        "notes": "Add extra butter",
         "categories": ["Dessert", "Baking"],
         "favorite": True,
         "wantToCook": True,
@@ -36,6 +37,7 @@ def test_parse_melarecipe_fields(tmp_xdg: Path) -> None:
     mapped = parse_melarecipe(data)
     assert mapped["uid"] == "mela-1"
     assert mapped["title"] == "Mela Cake"
+    assert mapped["notes"] == "Add extra butter"
     assert mapped["want_to_cook"] is True
     assert mapped["tags"] == ["Dessert", "Baking"]
     assert "utm_medium" not in mapped["source_url"]
@@ -63,12 +65,15 @@ def test_roundtrip_melarecipe(tmp_xdg: Path, store: Store) -> None:
             "title": "Roundtrip",
             "ingredients": "a",
             "instructions": "b",
+            "notes": "kitchen note",
             "wantToCook": True,
         }
     )
     recipe = store.upsert_recipe(**mapped)
+    assert recipe.notes == "kitchen note"
     exported = recipe_to_melarecipe(recipe)
     assert exported["title"] == "Roundtrip"
+    assert exported["notes"] == "kitchen note"
     assert exported["wantToCook"] is True
     assert json.dumps(exported)
 

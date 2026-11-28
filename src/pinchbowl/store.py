@@ -92,6 +92,10 @@ class Store:
             self.conn.execute(
                 "ALTER TABLE recipes ADD COLUMN ai_prompt TEXT NOT NULL DEFAULT ''"
             )
+        if "notes" not in recipe_cols:
+            self.conn.execute(
+                "ALTER TABLE recipes ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
+            )
 
         grocery_cols = {
             str(r["name"])
@@ -405,6 +409,7 @@ class Store:
             recipe_id = int(cur.lastrowid)
         else:
             recipe_id = existing.id
+            # Notes are user-owned: never overwrite on re-import.
             # Empty image/ai_prompt keeps previous values (URL re-import without
             # a photo). Favorite / want_to_cook always take the incoming values
             # so a Mela re-import can clear them.
@@ -412,7 +417,7 @@ class Store:
                 """
                 UPDATE recipes SET
                     uid = ?, title = ?, description = ?, ingredients = ?, instructions = ?,
-                    notes = ?, nutrition = ?, yield_text = ?, prep_time = ?, cook_time = ?,
+                    nutrition = ?, yield_text = ?, prep_time = ?, cook_time = ?,
                     total_time = ?, source = ?, source_url = ?, canonical_url = ?,
                     image_path = COALESCE(NULLIF(?, ''), image_path),
                     ai_prompt = COALESCE(NULLIF(?, ''), ai_prompt),
@@ -425,7 +430,6 @@ class Store:
                     description,
                     ingredients,
                     instructions,
-                    notes,
                     nutrition,
                     yield_text,
                     prep_time,
@@ -476,6 +480,14 @@ class Store:
         self.conn.execute(
             "UPDATE recipes SET favorite = ?, updated_at = ? WHERE id = ?",
             (int(value), time.time(), recipe_id),
+        )
+        self.conn.commit()
+
+    def set_notes(self, recipe_id: int, notes: str) -> None:
+        """Persist user notes; empty string clears them."""
+        self.conn.execute(
+            "UPDATE recipes SET notes = ?, updated_at = ? WHERE id = ?",
+            (str(notes or ""), time.time(), recipe_id),
         )
         self.conn.commit()
 

@@ -17,6 +17,7 @@ from pinchbowl.duration import format_duration_text
 from pinchbowl.fonts import css_font_family
 from pinchbowl.ingredients import clean_ingredient_line, ingredient_line_markup
 from pinchbowl.models import Recipe
+from pinchbowl.notes_markup import notes_to_pango
 from pinchbowl.portals import copy_image, copy_text, read_image_png
 from pinchbowl.schema_recipe import normalize_yield_text
 from pinchbowl.settings import Settings
@@ -184,6 +185,7 @@ class RecipeView(Gtk.Box):
         self.on_toggle_favorite: Callable[[bool], None] | None = None
         self.on_edit_tags: Callable[[], None] | None = None
         self.on_set_image: Callable[[str], None] | None = None
+        self.on_save_notes: Callable[[str], None] | None = None
         self._source_actions = Gio.SimpleActionGroup()
         open_a = Gio.SimpleAction.new("open", None)
         open_a.connect(
@@ -334,6 +336,87 @@ class RecipeView(Gtk.Box):
         self.instructions_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.instructions_box.add_css_class("pb-instructions")
 
+        self.notes_section = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.notes_section.add_css_class("pb-notes-section")
+        self.notes_sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
+        self.notes_sep.add_css_class("pb-notes-sep")
+
+        self.notes_header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.notes_header.add_css_class("pb-notes-header")
+        self.notes_heading = Gtk.Label(label="Notes", xalign=0)
+        self.notes_heading.add_css_class("pb-recipe-heading")
+        self.notes_heading.set_hexpand(True)
+        self.notes_edit_btn = Gtk.Button(label="Edit")
+        self.notes_edit_btn.add_css_class("flat")
+        self.notes_edit_btn.set_valign(Gtk.Align.CENTER)
+        self.notes_edit_btn.set_tooltip_text("Edit notes")
+        self.notes_edit_btn.connect("clicked", lambda *_: self._begin_edit_notes())
+        self.notes_header.append(self.notes_heading)
+        self.notes_header.append(self.notes_edit_btn)
+
+        self.notes_stack = Gtk.Stack()
+        self.notes_stack.set_hhomogeneous(False)
+        self.notes_stack.set_vhomogeneous(False)
+
+        self.notes_add_btn = Gtk.Button(label="Add notes…")
+        self.notes_add_btn.add_css_class("flat")
+        self.notes_add_btn.add_css_class("pb-notes-empty")
+        self.notes_add_btn.set_halign(Gtk.Align.START)
+        self.notes_add_btn.connect("clicked", lambda *_: self._begin_edit_notes())
+        self.notes_stack.add_named(self.notes_add_btn, "empty")
+
+        self.notes_view_label = Gtk.Label(xalign=0)
+        self.notes_view_label.add_css_class("pb-notes-body")
+        self.notes_view_label.set_use_markup(True)
+        # Not selectable: Gtk.Label selection with markup often grabs large
+        # spans on click, and set_markup after Save selects the whole buffer.
+        _wrapping_label(self.notes_view_label)
+        notes_view_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        notes_view_card.add_css_class("card")
+        notes_view_card.add_css_class("pb-notes")
+        notes_view_card.append(self.notes_view_label)
+        self.notes_stack.add_named(notes_view_card, "view")
+
+        self.notes_text = Gtk.TextView()
+        self.notes_text.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.notes_text.set_accepts_tab(False)
+        self.notes_text.set_top_margin(10)
+        self.notes_text.set_bottom_margin(10)
+        self.notes_text.set_left_margin(12)
+        self.notes_text.set_right_margin(12)
+        self.notes_text.add_css_class("pb-notes-editor")
+        self.notes_buf = self.notes_text.get_buffer()
+        notes_scroll = Gtk.ScrolledWindow()
+        notes_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        notes_scroll.set_min_content_height(120)
+        notes_scroll.set_max_content_height(280)
+        notes_scroll.set_child(self.notes_text)
+        notes_edit_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        notes_edit_card.add_css_class("card")
+        notes_edit_card.add_css_class("pb-notes")
+        notes_edit_card.add_css_class("pb-ai-field")
+        notes_edit_card.append(notes_scroll)
+        notes_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        notes_actions.set_halign(Gtk.Align.END)
+        self.notes_cancel_btn = Gtk.Button(label="Cancel")
+        self.notes_cancel_btn.add_css_class("flat")
+        self.notes_cancel_btn.connect("clicked", lambda *_: self._cancel_edit_notes())
+        self.notes_save_btn = Gtk.Button(label="Save")
+        self.notes_save_btn.add_css_class("suggested-action")
+        self.notes_save_btn.connect("clicked", lambda *_: self._save_notes())
+        notes_actions.append(self.notes_cancel_btn)
+        notes_actions.append(self.notes_save_btn)
+        notes_edit_card.append(notes_actions)
+        self.notes_stack.add_named(notes_edit_card, "edit")
+
+        notes_keys = Gtk.EventControllerKey()
+        notes_keys.connect("key-pressed", self._on_notes_key)
+        self.notes_text.add_controller(notes_keys)
+
+        self.notes_section.append(self.notes_sep)
+        self.notes_section.append(self.notes_header)
+        self.notes_section.append(self.notes_stack)
+
         self.main_col.append(self.title_row)
         self.main_col.append(self.meta)
         self.main_col.append(self.actions)
@@ -341,6 +424,7 @@ class RecipeView(Gtk.Box):
         self.main_col.append(self.preamble_sep)
         self.main_col.append(self.instr_heading)
         self.main_col.append(self.instructions_box)
+        self.main_col.append(self.notes_section)
 
         # Right: hero, then ingredients. Fixed 400 when beside directions;
         # detail BreakpointBin stacks this column below under 1100sp.
@@ -603,10 +687,65 @@ class RecipeView(Gtk.Box):
         self._render_directions(recipe.instructions)
         self._render_ingredients(recipe.ingredients)
         self._set_hero(recipe.image_path)
+        self.refresh_notes()
         self.stack.set_visible_child_name("recipe")
         self._scroll_body_to_top()
         # Content height settles after the stack switch; keep the top pinned.
         GLib.idle_add(self._scroll_body_to_top_idle)
+
+    def refresh_notes(self) -> None:
+        """Sync Notes widgets from ``recipe.notes`` without scrolling."""
+        text = (self.recipe.notes if self.recipe is not None else "") or ""
+        stripped = text.strip()
+        if stripped:
+            self.notes_view_label.set_markup(notes_to_pango(text))
+            self.notes_header.set_visible(True)
+            self.notes_edit_btn.set_visible(True)
+            self.notes_stack.set_visible_child_name("view")
+        else:
+            self.notes_view_label.set_markup("")
+            self.notes_header.set_visible(False)
+            self.notes_edit_btn.set_visible(False)
+            self.notes_stack.set_visible_child_name("empty")
+
+    def _begin_edit_notes(self) -> None:
+        text = (self.recipe.notes if self.recipe is not None else "") or ""
+        self.notes_buf.set_text(text)
+        self.notes_header.set_visible(True)
+        self.notes_edit_btn.set_visible(False)
+        self.notes_stack.set_visible_child_name("edit")
+        self.notes_text.grab_focus()
+
+    def _cancel_edit_notes(self) -> None:
+        self.refresh_notes()
+
+    def _save_notes(self) -> None:
+        start = self.notes_buf.get_start_iter()
+        end = self.notes_buf.get_end_iter()
+        text = self.notes_buf.get_text(start, end, True)
+        if self.on_save_notes is not None:
+            self.on_save_notes(text)
+        elif self.recipe is not None:
+            self.recipe.notes = text
+            self.refresh_notes()
+
+    def _on_notes_key(
+        self,
+        _controller: Gtk.EventControllerKey,
+        keyval: int,
+        _keycode: int,
+        state: Gdk.ModifierType,
+    ) -> bool:
+        if self.notes_stack.get_visible_child_name() != "edit":
+            return False
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        if ctrl and keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            self._save_notes()
+            return True
+        if keyval == Gdk.KEY_Escape:
+            self._cancel_edit_notes()
+            return True
+        return False
 
     def _scroll_body_to_top(self) -> None:
         vadj = self.body_scroll.get_vadjustment()

@@ -267,6 +267,40 @@ overlay-split-view.pb-cook-body > .overlay-pane {
   text-decoration-color: alpha(@accent_color, 0.45);
 }
 
+/* Notes on recipe detail */
+.pb-notes-section {
+  margin-top: 20px;
+}
+
+.pb-notes-sep {
+  margin-bottom: 14px;
+}
+
+.pb-notes-header {
+  margin-bottom: 8px;
+}
+
+.pb-notes {
+  padding: 12px 14px;
+  border-radius: 12px;
+}
+
+.pb-notes-body {
+  line-height: 1.45;
+}
+
+.pb-notes-empty {
+  opacity: 0.65;
+}
+
+.pb-notes-editor {
+  background: transparent;
+}
+
+.pb-notes-editor text {
+  background: transparent;
+}
+
 /* Groceries checklist page */
 .pb-groceries-view {
   background: @window_bg_color;

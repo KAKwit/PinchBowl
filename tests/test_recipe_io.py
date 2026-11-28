@@ -35,10 +35,12 @@ def test_map_schema_and_mela() -> None:
         "title": "Mela Dish",
         "ingredients": "pepper",
         "instructions": "grind",
+        "notes": "fresh cracked",
         "id": "abc",
     }
     mapped2 = map_recipe_file_data(mela)
     assert mapped2["uid"] == "abc"
+    assert mapped2["notes"] == "fresh cracked"
 
 
 def test_map_rejects_empty() -> None:

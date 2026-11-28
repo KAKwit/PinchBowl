@@ -144,6 +144,107 @@ def test_update_grocery_text(store: Store) -> None:
     assert store.list_grocery_items()[0].text == "oat milk"
 
 
+def test_set_notes_save_update_clear(store: Store) -> None:
+    recipe = store.upsert_recipe(title="Notes", ingredients="x", notes="")
+    assert recipe.notes == ""
+    store.set_notes(recipe.id, "  double salt  ")
+    assert store.get(recipe.id).notes == "  double salt  "
+    store.set_notes(recipe.id, "use stock")
+    assert store.get(recipe.id).notes == "use stock"
+    store.set_notes(recipe.id, "")
+    assert store.get(recipe.id).notes == ""
+
+
+def test_upsert_preserves_existing_notes(store: Store) -> None:
+    first = store.upsert_recipe(
+        title="Soup",
+        ingredients="water",
+        instructions="boil",
+        source_url="https://example.test/soup",
+        notes="my tweak",
+    )
+    assert first.notes == "my tweak"
+    second = store.upsert_recipe(
+        title="Soup Updated",
+        ingredients="stock",
+        instructions="simmer",
+        source_url="https://www.example.test/soup",
+        notes="",
+        update_existing=True,
+    )
+    assert first.id == second.id
+    assert second.notes == "my tweak"
+    third = store.upsert_recipe(
+        title="Soup Again",
+        ingredients="broth",
+        instructions="simmer",
+        source_url="https://example.test/soup",
+        notes="imported notes should not win",
+        update_existing=True,
+    )
+    assert third.id == first.id
+    assert third.notes == "my tweak"
+
+
+def test_notes_column_migration(tmp_xdg: Path) -> None:
+    """Existing DBs without notes get the column with an empty default."""
+    import sqlite3
+    import time
+
+    from pinchbowl.paths import recipes_db_path
+
+    db = recipes_db_path()
+    db.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db))
+    now = time.time()
+    conn.executescript(
+        f"""
+        CREATE TABLE recipes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            uid TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            ingredients TEXT NOT NULL DEFAULT '',
+            instructions TEXT NOT NULL DEFAULT '',
+            nutrition TEXT NOT NULL DEFAULT '',
+            yield_text TEXT NOT NULL DEFAULT '',
+            prep_time TEXT NOT NULL DEFAULT '',
+            cook_time TEXT NOT NULL DEFAULT '',
+            total_time TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            source_url TEXT NOT NULL DEFAULT '',
+            canonical_url TEXT NOT NULL DEFAULT '',
+            image_path TEXT NOT NULL DEFAULT '',
+            ai_prompt TEXT NOT NULL DEFAULT '',
+            favorite INTEGER NOT NULL DEFAULT 0,
+            want_to_cook INTEGER NOT NULL DEFAULT 0,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        INSERT INTO recipes (
+            uid, title, ingredients, instructions, created_at, updated_at
+        ) VALUES ('old-1', 'Old Soup', 'water', 'boil', {now}, {now});
+        """
+    )
+    conn.commit()
+    cols_before = {str(r[1]) for r in conn.execute("PRAGMA table_info(recipes)")}
+    assert "notes" not in cols_before
+    conn.close()
+
+    store = Store(db)
+    cols = {
+        str(r["name"])
+        for r in store.conn.execute("PRAGMA table_info(recipes)").fetchall()
+    }
+    assert "notes" in cols
+    recipe = store.get(1)
+    assert recipe is not None
+    assert recipe.notes == ""
+    store.set_notes(recipe.id, "migrated ok")
+    assert store.get(recipe.id).notes == "migrated ok"
+    store.close()
+
+
 def test_grocery_created_at_migration(tmp_xdg: Path) -> None:
     """Existing DBs without created_at get the column and a stable backfill."""
     import sqlite3

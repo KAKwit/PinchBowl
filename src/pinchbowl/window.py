@@ -179,6 +179,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.recipe_view.on_toggle_favorite = self._toggle_favorite
         self.recipe_view.on_edit_tags = self._edit_tags
         self.recipe_view.on_set_image = self._set_recipe_image
+        self.recipe_view.on_save_notes = self._save_recipe_notes
 
         menu = Gio.Menu()
         menu.append("Add from URL…", "win.add-url")
@@ -1366,6 +1367,15 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             self._show_recipe(recipe)
         self._reload_list()
         self._toast("Photo added")
+
+    def _save_recipe_notes(self, text: str) -> None:
+        """Persist notes without reloading the detail (keeps Adjust + scroll)."""
+        if self._current_id is None:
+            return
+        self.store.set_notes(self._current_id, text)
+        if self.recipe_view.recipe is not None:
+            self.recipe_view.recipe.notes = text
+        self.recipe_view.refresh_notes()
 
     def _finish_url_import(self, mapped: dict | None, gen: int) -> bool:
         if self._closed or gen != self._url_import_gen:

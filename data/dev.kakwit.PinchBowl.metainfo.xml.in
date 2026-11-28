@@ -54,6 +54,30 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.60" date="2026-11-28">
+      <description>
+        <p>
+          Drop Notes from cook mode — step-selection scrolling made them
+          hard to reach; read and edit them on the recipe page instead.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.59" date="2026-11-28">
+      <description>
+        <p>
+          Pin Notes under cook-mode steps so they stay visible without
+          fighting step-selection scrolling.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.58" date="2026-11-28">
+      <description>
+        <p>
+          Add editable Notes on recipes, keep notes across re-imports,
+          and show them in cook mode when present.
+        </p>
+      </description>
+    </release>
     <release version="1.0.57" date="2026-11-28">
       <description>
         <p>
