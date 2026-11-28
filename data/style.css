@@ -256,6 +256,17 @@ overlay-split-view.pb-cook-body > .overlay-pane {
   background-color: alpha(@accent_bg_color, 0.14);
 }
 
+.pb-timer-active {
+  color: @accent_color;
+}
+
+.pb-instructions label a,
+.pb-cook-step-body a {
+  color: @accent_color;
+  text-decoration: underline;
+  text-decoration-color: alpha(@accent_color, 0.45);
+}
+
 /* Groceries checklist page */
 .pb-groceries-view {
   background: @window_bg_color;

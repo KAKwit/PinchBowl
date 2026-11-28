@@ -1,6 +1,6 @@
 [project]
 name = "pinchbowl"
-version = "1.0.55"
+version = "1.0.57"
 description = "GNOME recipe app inspired by Mela"
 requires-python = ">=3.11"
 license = { text = "GPL-3.0-or-later" }

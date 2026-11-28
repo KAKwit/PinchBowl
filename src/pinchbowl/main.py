@@ -62,8 +62,8 @@ class Application(Adw.Application):
         self.window.present()
 
     def do_shutdown(self) -> None:
-        if self.window is not None and self.window.cook_mode_active():
-            self.window.cook_view.clear_timers()
+        if self.window is not None:
+            self.window.timers.clear()
         stop_timer_alarm()
         if self.store is not None:
             self.store.close()

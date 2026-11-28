@@ -39,8 +39,8 @@ SLIDES: tuple[tuple[str, str, str], ...] = (
     (
         "alarm-symbolic",
         "Timers",
-        "Start in-app kitchen timers while you cook. They last for this "
-        "session only and clear when you leave cook mode.",
+        "Start kitchen timers from cook mode or by tapping a duration in "
+        "the recipe steps. They last for this session only.",
     ),
     (
         "accessories-calculator-symbolic",

@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from pinchbowl.adjust import adjust_ingredients, scale_yield_text
 from pinchbowl.directions import parse_instructions
@@ -22,14 +22,8 @@ from pinchbowl.models import Recipe
 from pinchbowl.schema_recipe import normalize_yield_text
 from pinchbowl.settings import Settings
 from pinchbowl.textutil import decode_entities
-from pinchbowl.timers import (
-    PRESET_MINUTES,
-    CookTimer,
-    TimerManager,
-    format_remaining,
-    start_timer_alarm,
-    stop_timer_alarm,
-)
+from pinchbowl.timer_controller import TimerController
+from pinchbowl.timer_markup import linkify_step_markup
 
 # Step column max width; Clamp centers it beside the ingredients column.
 _STEP_CLAMP = 840
@@ -45,9 +39,10 @@ _WHEEL_STEP_THRESHOLD = 1.0
 
 
 class CookView(Gtk.Box):
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, timers: TimerController) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.settings = settings
+        self.timers = timers
         self.recipe: Recipe | None = None
         self.on_exit: Callable[[], None] | None = None
         self._adjust_factor = 1.0
@@ -61,12 +56,6 @@ class CookView(Gtk.Box):
         self._scroll_retries = 0
         self._font_css = Gtk.CssProvider()
         self._font_css_attached = False
-        self._timers = TimerManager()
-        self._timers.on_changed = self._rebuild_timer_popover
-        self._timers.on_tick = self._update_timer_labels
-        self._timers.on_finished = self._on_timer_finished
-        self._timer_remaining_labels: dict[str, Gtk.Label] = {}
-        self._show_add_panel = True
 
         self.add_css_class("pb-cook-view")
         self.set_hexpand(True)
@@ -97,27 +86,7 @@ class CookView(Gtk.Box):
         self.theme_btn.set_child(self._theme_icon)
         self.theme_btn.connect("clicked", self._on_theme_clicked)
 
-        self.timer_btn = Gtk.MenuButton()
-        self.timer_btn.add_css_class("flat")
-        self.timer_btn.add_css_class("circular")
-        self.timer_btn.set_valign(Gtk.Align.CENTER)
-        self._timer_icon = Gtk.Image.new_from_icon_name("alarm-symbolic")
-        self._timer_icon.set_pixel_size(16)
-        self.timer_btn.set_child(self._timer_icon)
-        self.timer_btn.set_tooltip_text("Timers")
-        self.timer_btn.set_direction(Gtk.ArrowType.DOWN)
-        self._timer_popover = Gtk.Popover()
-        self._timer_popover.add_css_class("pb-cook-timer-popover")
-        self._timer_popover_box = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL, spacing=8
-        )
-        self._timer_popover_box.set_margin_top(10)
-        self._timer_popover_box.set_margin_bottom(10)
-        self._timer_popover_box.set_margin_start(12)
-        self._timer_popover_box.set_margin_end(12)
-        self._timer_popover.set_child(self._timer_popover_box)
-        self.timer_btn.set_popover(self._timer_popover)
-        self.timer_btn.connect("notify::active", self._on_timer_btn_active)
+        self.timer_btn = timers.make_button()
 
         done = Gtk.Button(label="Done")
         done.add_css_class("pill")
@@ -132,7 +101,6 @@ class CookView(Gtk.Box):
         top.append(done)
         self.append(top)
         self._sync_theme_button()
-        self._rebuild_timer_popover()
 
         self.meta = Gtk.Label(xalign=0)
         self.meta.add_css_class("pb-cook-meta")
@@ -268,35 +236,8 @@ class CookView(Gtk.Box):
         self.body_split.set_show_sidebar(btn.get_active())
 
     def request_exit(self) -> None:
-        n = self._timers.count
-        if n == 0:
-            self._confirm_exit()
-            return
-        noun = "timer" if n == 1 else "timers"
-        dialog = Adw.AlertDialog(
-            heading="Leave cook mode?",
-            body=f"{n} active {noun} will be cleared.",
-        )
-        dialog.add_response("cancel", "Cancel")
-        dialog.add_response("leave", "Leave")
-        dialog.set_response_appearance("leave", Adw.ResponseAppearance.DESTRUCTIVE)
-        dialog.set_default_response("cancel")
-        dialog.set_close_response("cancel")
-        dialog.connect("response", self._on_exit_response)
-        root = self.get_root()
-        dialog.present(root if root is not None else self)
-
-    def _on_exit_response(self, _dialog: Adw.AlertDialog, response: str) -> None:
-        if response == "leave":
-            self._confirm_exit()
-
-    def _confirm_exit(self) -> None:
         if self.on_exit:
             self.on_exit()
-
-    def clear_timers(self) -> None:
-        stop_timer_alarm()
-        self._timers.clear()
 
     def _cook_scheme(self) -> str:
         scheme = self.settings.cook_color_scheme
@@ -315,210 +256,6 @@ class CookView(Gtk.Box):
         self.settings.update(cook_color_scheme=nxt)
         self._sync_theme_button()
 
-    def _on_timer_btn_active(self, button: Gtk.MenuButton, *_args: object) -> None:
-        if button.get_active():
-            # Opening: show list when timers exist, else add panel.
-            self._show_add_panel = self._timers.count == 0
-            self._rebuild_timer_popover()
-
-    def _clear_timer_popover(self) -> None:
-        while (child := self._timer_popover_box.get_first_child()) is not None:
-            self._timer_popover_box.remove(child)
-        self._timer_remaining_labels.clear()
-
-    def _rebuild_timer_popover(self) -> None:
-        self._clear_timer_popover()
-        box = self._timer_popover_box
-        active = self._timers.timers
-
-        if active and not self._show_add_panel:
-            heading = Gtk.Label(label="Timers", xalign=0)
-            heading.add_css_class("heading")
-            box.append(heading)
-            for timer in active:
-                box.append(self._make_timer_row(timer))
-            add_label = Gtk.Label(label="Add timer")
-            add_label.set_halign(Gtk.Align.CENTER)
-            add_label.set_hexpand(True)
-            add_btn = Gtk.Button()
-            add_btn.set_child(add_label)
-            add_btn.add_css_class("flat")
-            add_btn.set_hexpand(True)
-            add_btn.set_halign(Gtk.Align.FILL)
-            add_btn.connect("clicked", self._on_show_add_panel)
-            box.append(add_btn)
-            self._sync_timer_button()
-            return
-
-        if active:
-            heading = Gtk.Label(label="Timers", xalign=0)
-            heading.add_css_class("heading")
-            box.append(heading)
-            for timer in active:
-                box.append(self._make_timer_row(timer))
-            sep = Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL)
-            sep.set_margin_top(4)
-            sep.set_margin_bottom(4)
-            box.append(sep)
-
-        add_heading = Gtk.Label(label="Add timer", xalign=0)
-        add_heading.add_css_class("heading")
-        box.append(add_heading)
-
-        presets = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        for minutes in PRESET_MINUTES:
-            btn = Gtk.Button(label=f"{minutes} min")
-            btn.add_css_class("pill")
-            btn.connect(
-                "clicked",
-                lambda _b, m=minutes: self._start_timer_minutes(m),
-            )
-            presets.append(btn)
-        box.append(presets)
-
-        custom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        custom.set_margin_top(4)
-        adj = Gtk.Adjustment(
-            value=3, lower=1, upper=180, step_increment=1, page_increment=5
-        )
-        spin = Gtk.SpinButton(adjustment=adj, climb_rate=1, digits=0)
-        spin.set_valign(Gtk.Align.CENTER)
-        spin.set_width_chars(4)
-        start = Gtk.Button(label="Start")
-        start.add_css_class("suggested-action")
-        start.add_css_class("pill")
-        start.connect(
-            "clicked",
-            lambda *_: self._start_timer_minutes(int(spin.get_value())),
-        )
-        custom.append(spin)
-        mins_label = Gtk.Label(label="min")
-        mins_label.add_css_class("dim-label")
-        custom.append(mins_label)
-        custom.append(start)
-        box.append(custom)
-
-        if active:
-            back = Gtk.Button(label="Back to timers")
-            back.add_css_class("flat")
-            back.set_halign(Gtk.Align.START)
-            back.set_margin_top(4)
-            back.connect("clicked", self._on_hide_add_panel)
-            box.append(back)
-
-        self._sync_timer_button()
-
-    def _make_timer_row(self, timer: CookTimer) -> Gtk.Box:
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        row.set_hexpand(True)
-
-        name = Gtk.Label(label=timer.label, xalign=0)
-        name.set_hexpand(True)
-        name.set_ellipsize(Pango.EllipsizeMode.END)
-        name.set_halign(Gtk.Align.START)
-
-        remaining = Gtk.Label(label=format_remaining(timer.remaining_seconds), xalign=1)
-        remaining.add_css_class("numeric")
-        remaining.set_width_chars(6)
-        self._timer_remaining_labels[timer.id] = remaining
-
-        cancel = Gtk.Button()
-        cancel.add_css_class("flat")
-        cancel.add_css_class("circular")
-        cancel.set_icon_name("window-close-symbolic")
-        cancel.set_tooltip_text("Cancel timer")
-        cancel.connect(
-            "clicked",
-            lambda *_args, tid=timer.id: self._timers.cancel(tid),
-        )
-
-        row.append(name)
-        row.append(remaining)
-        row.append(cancel)
-        return row
-
-    def _update_timer_labels(self) -> None:
-        for timer in self._timers.timers:
-            label = self._timer_remaining_labels.get(timer.id)
-            if label is not None:
-                label.set_text(format_remaining(timer.remaining_seconds))
-        self._sync_timer_button()
-
-    def _sync_timer_button(self) -> None:
-        n = self._timers.count
-        if n:
-            self.timer_btn.add_css_class("pb-cook-timer-active")
-            self.timer_btn.set_tooltip_text(
-                f"{n} active timer" + ("" if n == 1 else "s")
-            )
-        else:
-            self.timer_btn.remove_css_class("pb-cook-timer-active")
-            self.timer_btn.set_tooltip_text("Timers")
-
-    def _on_show_add_panel(self, *_args: object) -> None:
-        self._show_add_panel = True
-        self._rebuild_timer_popover()
-
-    def _on_hide_add_panel(self, *_args: object) -> None:
-        self._show_add_panel = False
-        self._rebuild_timer_popover()
-
-    def _start_timer_minutes(self, minutes: int) -> None:
-        seconds = max(1, int(minutes)) * 60
-        self._show_add_panel = False
-        self._timers.add(seconds)
-
-    def _on_timer_finished(self, timer: CookTimer) -> None:
-        start_timer_alarm()
-        recipe_title = (
-            decode_entities(self.recipe.title) if self.recipe is not None else "Recipe"
-        )
-        body = f"{timer.label} · {recipe_title}"
-        notif_id = f"timer-{timer.id}"
-
-        app = self._application()
-        if app is not None:
-            notification = Gio.Notification.new("Timer finished")
-            notification.set_body(body)
-            notification.set_priority(Gio.NotificationPriority.URGENT)
-            try:
-                notification.set_icon(Gio.ThemedIcon.new("alarm-symbolic"))
-            except Exception:
-                pass
-            # Clicking the shell notification also silences the alarm.
-            notification.set_default_action("app.stop-timer-alarm")
-            app.send_notification(notif_id, notification)
-
-        root = self.get_root()
-        dialog = Adw.AlertDialog(
-            heading="Timer finished",
-            body=body,
-        )
-        dialog.add_response("ok", "OK")
-        dialog.set_default_response("ok")
-        dialog.set_close_response("ok")
-        dialog.connect(
-            "response",
-            lambda *_: self._on_timer_alert_dismissed(notif_id),
-        )
-        if root is not None:
-            dialog.present(root)
-        else:
-            dialog.present()
-
-    def _on_timer_alert_dismissed(self, notification_id: str) -> None:
-        stop_timer_alarm()
-        app = self._application()
-        if app is not None:
-            app.withdraw_notification(notification_id)
-
-    def _application(self) -> Adw.Application | None:
-        root = self.get_root()
-        if root is None:
-            return None
-        app = root.get_application()
-        return app if isinstance(app, Adw.Application) else None
-
     def load_recipe(
         self,
         recipe: Recipe,
@@ -531,8 +268,6 @@ class CookView(Gtk.Box):
         self._adjust_units = (
             adjust_units if adjust_units in {"original", "metric", "us"} else "original"
         )
-        self.clear_timers()
-        self._show_add_panel = True
         self.title_label.set_text(decode_entities(recipe.title))
         self.meta.set_text(self._meta_line(recipe))
         self.meta.set_visible(bool(self.meta.get_text()))
@@ -610,13 +345,16 @@ class CookView(Gtk.Box):
             num.set_valign(Gtk.Align.START)
             row.append(num)
 
-        body = Gtk.Label(xalign=0, label=body_text)
+        body = Gtk.Label(xalign=0)
         body.add_css_class("pb-cook-step-body")
         body.set_wrap(True)
         body.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         body.set_hexpand(True)
         body.set_halign(Gtk.Align.FILL)
         body.set_valign(Gtk.Align.START)
+        body.set_use_markup(True)
+        body.set_markup(linkify_step_markup(body_text))
+        body.connect("activate-link", self._on_timer_link)
         row.append(body)
 
         click = Gtk.GestureClick()
@@ -625,6 +363,9 @@ class CookView(Gtk.Box):
         row.add_controller(click)
         row.set_cursor(Gdk.Cursor.new_from_name("pointer"))
         return row
+
+    def _on_timer_link(self, _label: Gtk.Label, uri: str) -> bool:
+        return self.timers.handle_activate_link(uri)
 
     def _on_step_clicked(
         self,
@@ -873,9 +614,6 @@ class CookView(Gtk.Box):
             .pb-cook-top {{
               padding: 14px 20px 10px 20px;
               min-height: 48px;
-            }}
-            .pb-cook-timer-active {{
-              color: @accent_color;
             }}
             .pb-cook-title {{
               font-size: {size + 4}px;

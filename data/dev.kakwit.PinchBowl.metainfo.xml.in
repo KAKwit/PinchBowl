@@ -54,6 +54,23 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.57" date="2026-11-28">
+      <description>
+        <p>
+          Show a toast when starting a timer from a duration link in
+          recipe steps.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.56" date="2026-11-28">
+      <description>
+        <p>
+          Keep kitchen timers running across cook mode and the library,
+          start timers by tapping durations in recipe steps, and inhibit
+          screen idle while cooking.
+        </p>
+      </description>
+    </release>
     <release version="1.0.55" date="2026-11-14">
       <description>
         <p>

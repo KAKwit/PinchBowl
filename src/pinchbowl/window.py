@@ -36,6 +36,8 @@ from pinchbowl.schema_recipe import extract_recipe_from_html
 from pinchbowl.settings import NAV_MAX_SP, NAV_MIN_SP, SORT_KEYS, Settings
 from pinchbowl.sidebar import Sidebar
 from pinchbowl.store import Store
+from pinchbowl.textutil import decode_entities
+from pinchbowl.timer_controller import TimerController
 from pinchbowl.urls import clean_url, openable_url
 from pinchbowl.welcome_dialog import WelcomeDialog
 
@@ -63,6 +65,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._cook_active = False
         self._cook_was_maximized = False
         self._cook_was_fullscreen = False
+        self._idle_inhibit_cookie = 0
         self._closed = False
         self._url_import_gen = 0
         self._mela_import_gen = 0
@@ -159,7 +162,13 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         list_tv.add_top_bar(search_bar)
         list_tv.set_content(list_scroll)
 
-        self.recipe_view = RecipeView(settings)
+        self.timers = TimerController(
+            self,
+            recipe_title=self._timer_recipe_title,
+            on_toast=self._toast,
+        )
+
+        self.recipe_view = RecipeView(settings, self.timers)
         self.recipe_view.on_cook = self._on_cook
         self.recipe_view.on_adjust = self._on_adjust
         self.recipe_view.on_groceries = self._on_groceries
@@ -189,6 +198,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         detail_header.set_title_widget(Gtk.Box())
         detail_header.pack_start(self._make_nav_toggle())
         detail_header.pack_end(self.recipe_view.menu_btn)
+        detail_header.pack_end(self.timers.make_button())
         detail_tv = Adw.ToolbarView()
         detail_tv.add_top_bar(detail_header)
         detail_tv.set_content(self.recipe_view)
@@ -338,9 +348,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._nav_overlay_dismissed = False
         self._apply_split_widths_from_settings()
 
-        self.toaster = Adw.ToastOverlay(child=self.shell_bin)
-
-        self.cook_view = CookView(settings)
+        self.cook_view = CookView(settings, self.timers)
         self.cook_view.on_exit = self._exit_cook_mode
 
         self.mode_stack = Gtk.Stack()
@@ -350,9 +358,11 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.mode_stack.set_vhomogeneous(False)
         self.mode_stack.set_hexpand(True)
         self.mode_stack.set_vexpand(True)
-        self.mode_stack.add_named(self.toaster, "library")
+        self.mode_stack.add_named(self.shell_bin, "library")
         self.mode_stack.add_named(self.cook_view, "cook")
-        self.set_content(self.mode_stack)
+        # Window-level overlay so toasts work in library and cook mode.
+        self.toaster = Adw.ToastOverlay(child=self.mode_stack)
+        self.set_content(self.toaster)
         self.add_css_class("pb-window")
 
         self._install_shell_breakpoints()
@@ -872,11 +882,34 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     def cook_mode_active(self) -> bool:
         return self._cook_active
 
+    def _timer_recipe_title(self) -> str:
+        if self._cook_active and self.cook_view.recipe is not None:
+            return decode_entities(self.cook_view.recipe.title)
+        if self.recipe_view.recipe is not None:
+            return decode_entities(self.recipe_view.recipe.title)
+        return "Recipe"
+
     def _refresh_appearance(self) -> None:
         app = self.get_application()
         apply = getattr(app, "apply_appearance", None)
         if callable(apply):
             apply()
+
+    def _inhibit_idle(self) -> None:
+        app = self.get_application()
+        if app is None:
+            return
+        self._idle_inhibit_cookie = app.inhibit(
+            self, Gtk.ApplicationInhibitFlags.IDLE, "Cooking in Pinch Bowl"
+        )
+
+    def _release_idle_inhibit(self) -> None:
+        if not self._idle_inhibit_cookie:
+            return
+        app = self.get_application()
+        if app is not None:
+            app.uninhibit(self._idle_inhibit_cookie)
+        self._idle_inhibit_cookie = 0
 
     def _on_cook(self) -> None:
         recipe = self.recipe_view.recipe
@@ -893,13 +926,14 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._refresh_appearance()
         if not self.is_fullscreen():
             self.fullscreen()
+        self._inhibit_idle()
         self.cook_view.grab_focus()
 
     def _exit_cook_mode(self) -> None:
         if not self._cook_active:
             return
         self._cook_active = False
-        self.cook_view.clear_timers()
+        self._release_idle_inhibit()
         self.mode_stack.set_visible_child_name("library")
         self._refresh_appearance()
         if self.is_fullscreen() and not self._cook_was_fullscreen:
@@ -1144,7 +1178,6 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     ) -> bool:
         if self._cook_active:
             if keyval == Gdk.KEY_Escape:
-                # Go through CookView so active timers get a leave warning.
                 self.cook_view.request_exit()
                 return True
             # Let CookView handle step navigation when it has focus; still
@@ -2012,7 +2045,8 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         if self._mela_watch is not None:
             self._mela_watch.stop()
         if self._cook_active:
-            self.cook_view.clear_timers()
+            self._release_idle_inhibit()
+        self.timers.clear()
         nav, listing = self._snapshot_split_widths()
         kwargs: dict = {
             "notify": False,

@@ -21,6 +21,8 @@ from pinchbowl.portals import copy_image, copy_text, read_image_png
 from pinchbowl.schema_recipe import normalize_yield_text
 from pinchbowl.settings import Settings
 from pinchbowl.textutil import decode_entities
+from pinchbowl.timer_controller import TimerController
+from pinchbowl.timer_markup import linkify_step_markup
 from pinchbowl.urls import openable_url, source_display
 
 # Side column (hero + ingredients) — fixed when beside directions; never
@@ -167,9 +169,10 @@ def _time_part(name: str, value: str) -> Gtk.Widget:
 
 
 class RecipeView(Gtk.Box):
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, timers: TimerController) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         self.settings = settings
+        self.timers = timers
         self.recipe: Recipe | None = None
         self.on_cook: Callable[[], None] | None = None
         self.on_adjust: Callable[[], None] | None = None
@@ -614,6 +617,9 @@ class RecipeView(Gtk.Box):
         self._scroll_body_to_top()
         return GLib.SOURCE_REMOVE
 
+    def _on_timer_link(self, _label: Gtk.Label, uri: str) -> bool:
+        return self.timers.handle_activate_link(uri)
+
     def _render_directions(self, text: str) -> None:
         while (child := self.instructions_box.get_first_child()) is not None:
             self.instructions_box.remove(child)
@@ -629,7 +635,10 @@ class RecipeView(Gtk.Box):
                 self.instructions_box.append(heading)
                 continue
             if kind == "plain":
-                step = Gtk.Label(xalign=0, label=item[1])
+                step = Gtk.Label(xalign=0)
+                step.set_use_markup(True)
+                step.set_markup(linkify_step_markup(item[1]))
+                step.connect("activate-link", self._on_timer_link)
                 _wrapping_label(step)
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
                 row.add_css_class("pb-dir-step")
@@ -652,7 +661,10 @@ class RecipeView(Gtk.Box):
             num.set_halign(Gtk.Align.END)
             num.set_valign(Gtk.Align.START)
             num.set_hexpand(False)
-            body = Gtk.Label(xalign=0, label=body_text)
+            body = Gtk.Label(xalign=0)
+            body.set_use_markup(True)
+            body.set_markup(linkify_step_markup(body_text))
+            body.connect("activate-link", self._on_timer_link)
             _wrapping_label(body)
             body.set_valign(Gtk.Align.START)
             row.append(num)
