@@ -54,6 +54,14 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.61" date="2026-11-28">
+      <description>
+        <p>
+          Search recipes from the GNOME Activities overview and open them
+          directly in Pinch Bowl.
+        </p>
+      </description>
+    </release>
     <release version="1.0.60" date="2026-11-28">
       <description>
         <p>

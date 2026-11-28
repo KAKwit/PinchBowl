@@ -883,6 +883,34 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     def cook_mode_active(self) -> bool:
         return self._cook_active
 
+    def open_recipe_by_id(self, recipe_id: int) -> None:
+        """Leave cook/destinations, select ``recipe_id``, and raise the window."""
+        if self.cook_mode_active():
+            self._exit_cook_mode()
+        if self.store.get(recipe_id) is None:
+            self.present()
+            return
+        self._filter = ("all", None)
+        self.sidebar.select_filter("all")
+        self.search.set_text("")
+        self._query = ""
+        self._search_ids = None
+        self._current_id = recipe_id
+        self._sync_selection_actions()
+        self._show_recipes()
+        self._reload_list()
+        self.present()
+
+    def apply_library_search(self, query: str) -> None:
+        """Leave cook/destinations and fill the library search bar."""
+        if self.cook_mode_active():
+            self._exit_cook_mode()
+        self._filter = ("all", None)
+        self.sidebar.select_filter("all")
+        self._show_recipes()
+        self.search.set_text(query)
+        self.present()
+
     def _timer_recipe_title(self) -> str:
         if self._cook_active and self.cook_view.recipe is not None:
             return decode_entities(self.cook_view.recipe.title)

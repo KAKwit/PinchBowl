@@ -1,6 +1,6 @@
 project(
   'pinch-bowl',
-  version: '1.0.60',
+  version: '1.0.61',
   meson_version: '>= 1.2.0',
   default_options: ['warning_level=2'],
 )
@@ -20,6 +20,7 @@ conf.set('PYTHON', python.full_path())
 conf.set('VERSION', meson.project_version())
 conf.set('localedir', localedir)
 conf.set('pkgdatadir', pkgdatadir)
+conf.set('bindir', bindir)
 conf.set('application_id', application_id)
 
 configure_file(

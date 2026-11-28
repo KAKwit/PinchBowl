@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=dev.kakwit.PinchBowl.SearchProvider
+Exec=@bindir@/pinch-bowl --gapplication-service

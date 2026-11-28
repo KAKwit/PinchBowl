@@ -7,10 +7,11 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gdk, Gio, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from pinchbowl.glib_log import install_benign_gdk_filters
 from pinchbowl.paths import APPLICATION_ID, data_dir, recipes_db_path
+from pinchbowl.search_provider import SearchProvider
 from pinchbowl.settings import Settings
 from pinchbowl.store import Store
 from pinchbowl.timers import stop_timer_alarm
@@ -19,6 +20,10 @@ from pinchbowl.window import PinchBowlWindow
 
 class Application(Adw.Application):
     def __init__(self) -> None:
+        # FLAGS_NONE so a normal desktop/terminal launch still Activate()s a
+        # window. The SearchProvider D-Bus .service starts us with
+        # --gapplication-service, which GLib flips to IS_SERVICE at runtime
+        # (headless until ActivateResult / LaunchSearch / activate).
         super().__init__(
             application_id=APPLICATION_ID,
             flags=Gio.ApplicationFlags.FLAGS_NONE,
@@ -27,6 +32,8 @@ class Application(Adw.Application):
         self.window: PinchBowlWindow | None = None
         self.settings = Settings()
         self._base_css = Gtk.CssProvider()
+        self._search_provider: SearchProvider | None = None
+        self.set_inactivity_timeout(10_000)
 
     def do_startup(self) -> None:
         Adw.Application.do_startup(self)
@@ -54,6 +61,21 @@ class Application(Adw.Application):
         stop_alarm = Gio.SimpleAction.new("stop-timer-alarm", None)
         stop_alarm.connect("activate", lambda *_: stop_timer_alarm())
         self.add_action(stop_alarm)
+        open_recipe = Gio.SimpleAction.new(
+            "open-recipe", GLib.VariantType.new("s")
+        )
+        open_recipe.connect("activate", self._on_open_recipe)
+        self.add_action(open_recipe)
+        search_action = Gio.SimpleAction.new("search", GLib.VariantType.new("s"))
+        search_action.connect("activate", self._on_search_action)
+        self.add_action(search_action)
+        self._search_provider = SearchProvider(
+            self.store,
+            on_activate_result=self._activate_recipe_id,
+            on_launch_search=self._launch_library_search,
+            application=self,
+        )
+        self._search_provider.register()
 
     def do_activate(self) -> None:
         if self.window is None:
@@ -62,6 +84,9 @@ class Application(Adw.Application):
         self.window.present()
 
     def do_shutdown(self) -> None:
+        if self._search_provider is not None:
+            self._search_provider.unregister()
+            self._search_provider = None
         if self.window is not None:
             self.window.timers.clear()
         stop_timer_alarm()
@@ -72,6 +97,38 @@ class Application(Adw.Application):
     def _show_preferences(self) -> None:
         if self.window is not None:
             self.window.show_preferences()
+
+    def _ensure_window(self) -> PinchBowlWindow:
+        self.activate()
+        assert self.window is not None
+        return self.window
+
+    def _on_open_recipe(
+        self, _action: Gio.SimpleAction, parameter: GLib.Variant | None
+    ) -> None:
+        if parameter is None:
+            return
+        self._activate_recipe_id(parameter.get_string())
+
+    def _on_search_action(
+        self, _action: Gio.SimpleAction, parameter: GLib.Variant | None
+    ) -> None:
+        if parameter is None:
+            return
+        self._ensure_window().apply_library_search(parameter.get_string())
+
+    def _activate_recipe_id(self, identifier: str) -> None:
+        try:
+            recipe_id = int(identifier)
+        except (TypeError, ValueError):
+            return
+        if recipe_id <= 0:
+            return
+        self._ensure_window().open_recipe_by_id(recipe_id)
+
+    def _launch_library_search(self, terms: list[str]) -> None:
+        query = " ".join(t.strip() for t in terms if t and t.strip()).strip()
+        self._ensure_window().apply_library_search(query)
 
     def _load_base_css(self) -> None:
         css_path = data_dir() / "style.css"

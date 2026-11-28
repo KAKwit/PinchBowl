@@ -16,6 +16,19 @@ metainfo_file = configure_file(
   install_dir: datadir / 'metainfo',
 )
 
+install_data(
+  'dev.kakwit.PinchBowl.search-provider.ini',
+  install_dir: datadir / 'gnome-shell' / 'search-providers',
+)
+
+configure_file(
+  input: 'dev.kakwit.PinchBowl.SearchProvider.service.in',
+  output: 'dev.kakwit.PinchBowl.SearchProvider.service',
+  configuration: conf,
+  install: true,
+  install_dir: datadir / 'dbus-1' / 'services',
+)
+
 foreach size : ['16', '24', '32', '48', '64', '128', '256', '512']
   sizedir = '@0@x@0@'.format(size)
   install_data(

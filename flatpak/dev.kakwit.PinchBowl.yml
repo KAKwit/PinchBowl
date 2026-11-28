@@ -11,6 +11,7 @@ finish-args:
   - --socket=pulseaudio
   - --device=dri
   - --talk-name=org.freedesktop.Notifications
+  - --own-name=dev.kakwit.PinchBowl.SearchProvider
 cleanup:
   - /include
   - /lib/pkgconfig
