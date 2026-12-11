@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from pinchbowl.adjust import (
     adjust_ingredient_line,
     adjust_ingredients,
@@ -23,12 +25,16 @@ def test_scale_simple_line() -> None:
     assert adjust_ingredient_line("½ tsp salt", 2.0, "original") == "1 tsp salt"
 
 
-def test_dual_metric_us() -> None:
-    line = "300g/10oz butter"
-    metric = adjust_ingredient_line(line, 1.0, "metric")
-    us = adjust_ingredient_line(line, 1.0, "us")
-    assert "g" in metric.lower() or "300" in metric
-    assert "oz" in us.lower() or "10" in us
+@pytest.mark.parametrize(
+    ("line", "system", "expected"),
+    [
+        ("300g/10oz butter", "metric", "300g butter"),
+        ("300g/10oz butter", "us", "10oz butter"),
+        ("2 cups flour", "original", "2 cups flour"),
+    ],
+)
+def test_dual_metric_us_exact(line: str, system: str, expected: str) -> None:
+    assert adjust_ingredient_line(line, 1.0, system) == expected
 
 
 def test_heading_passthrough() -> None:
@@ -36,8 +42,10 @@ def test_heading_passthrough() -> None:
 
 
 def test_scale_yield_and_block() -> None:
-    assert "16" in scale_yield_text("8 servings", 2.0)
+    assert scale_yield_text("8 servings", 2.0) == "16 servings"
     block = adjust_ingredients("1 cup milk\n# Topping\n2 tbsp sugar", 0.5, "original")
-    assert "½ cups milk" in block or "½ cup milk" in block
-    assert "# Topping" in block
-    assert "1 tbsp sugar" in block
+    assert block == "½ cups milk\n# Topping\n1 tbsp sugar"
+
+
+def test_line_without_unit_unchanged() -> None:
+    assert adjust_ingredient_line("salt and pepper", 2.0, "metric") == "salt and pepper"

@@ -4,9 +4,7 @@ import html
 import re
 
 # Catch numeric / named entities even when the trailing semicolon was dropped.
-_ENTITY_NO_SEMI = re.compile(
-    r"&(#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);?"
-)
+_ENTITY_NO_SEMI = re.compile(r"&(#[0-9]+|#x[0-9a-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);?")
 
 # Sites often join HTML paragraphs into Schema.org description without a space.
 _MISSING_SENTENCE_SPACE = re.compile(r"([a-z0-9])([.!?])([A-Z])")

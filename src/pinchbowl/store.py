@@ -86,21 +86,15 @@ class Store:
     def _ensure_columns(self) -> None:
         """Add columns introduced after the initial schema (existing DBs)."""
         recipe_cols = {
-            str(r["name"])
-            for r in self.conn.execute("PRAGMA table_info(recipes)").fetchall()
+            str(r["name"]) for r in self.conn.execute("PRAGMA table_info(recipes)").fetchall()
         }
         if "ai_prompt" not in recipe_cols:
-            self.conn.execute(
-                "ALTER TABLE recipes ADD COLUMN ai_prompt TEXT NOT NULL DEFAULT ''"
-            )
+            self.conn.execute("ALTER TABLE recipes ADD COLUMN ai_prompt TEXT NOT NULL DEFAULT ''")
         if "notes" not in recipe_cols:
-            self.conn.execute(
-                "ALTER TABLE recipes ADD COLUMN notes TEXT NOT NULL DEFAULT ''"
-            )
+            self.conn.execute("ALTER TABLE recipes ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
 
         grocery_cols = {
-            str(r["name"])
-            for r in self.conn.execute("PRAGMA table_info(grocery_items)").fetchall()
+            str(r["name"]) for r in self.conn.execute("PRAGMA table_info(grocery_items)").fetchall()
         }
         if "created_at" not in grocery_cols:
             self.conn.execute(
@@ -382,9 +376,7 @@ class Store:
         hits: list[Recipe] = []
         for row in rows:
             recipe = self._row_to_recipe(row)
-            if recipe_matches_all(
-                recipe.title, recipe.ingredients, list(recipe.tags), required
-            ):
+            if recipe_matches_all(recipe.title, recipe.ingredients, list(recipe.tags), required):
                 hits.append(recipe)
         return hits
 
@@ -426,123 +418,123 @@ class Store:
             return existing
 
         recipe_uid = uid or (existing.uid if existing else None) or canonical or str(uuid.uuid4())
-        if existing is None:
-            cur = self.conn.execute(
-                """
-                INSERT INTO recipes (
-                    uid, title, description, ingredients, instructions, notes, nutrition,
-                    yield_text, prep_time, cook_time, total_time, source, source_url,
-                    canonical_url, image_path, ai_prompt, favorite, want_to_cook,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    recipe_uid,
-                    title,
-                    description,
-                    ingredients,
-                    instructions,
-                    notes,
-                    nutrition,
-                    yield_text,
-                    prep_time,
-                    cook_time,
-                    total_time,
-                    source,
-                    source_url,
-                    canonical,
-                    image_path,
-                    ai_prompt,
-                    int(favorite),
-                    int(want_to_cook),
-                    now,
-                    now,
-                ),
-            )
-            recipe_id = int(cur.lastrowid)
-        else:
-            recipe_id = existing.id
-            # Notes are user-owned: never overwrite on re-import.
-            # Empty image/ai_prompt keeps previous values (URL re-import without
-            # a photo). Favorite / want_to_cook always take the incoming values
-            # so a Mela re-import can clear them.
-            self.conn.execute(
-                """
-                UPDATE recipes SET
-                    uid = ?, title = ?, description = ?, ingredients = ?, instructions = ?,
-                    nutrition = ?, yield_text = ?, prep_time = ?, cook_time = ?,
-                    total_time = ?, source = ?, source_url = ?, canonical_url = ?,
-                    image_path = COALESCE(NULLIF(?, ''), image_path),
-                    ai_prompt = COALESCE(NULLIF(?, ''), ai_prompt),
-                    favorite = ?, want_to_cook = ?, updated_at = ?
-                WHERE id = ?
-                """,
-                (
-                    recipe_uid,
-                    title,
-                    description,
-                    ingredients,
-                    instructions,
-                    nutrition,
-                    yield_text,
-                    prep_time,
-                    cook_time,
-                    total_time,
-                    source,
-                    source_url,
-                    canonical or canonicalize_url(existing.source_url) or "",
-                    image_path,
-                    ai_prompt,
-                    int(favorite),
-                    int(want_to_cook),
-                    now,
-                    recipe_id,
-                ),
-            )
-        if tags is not None:
-            self._set_tags(recipe_id, tags)
-        elif existing is not None:
-            self._set_tags(recipe_id, existing.tags)
-        else:
-            self._set_tags(recipe_id, [])
-        self.conn.commit()
+        with self.conn:
+            if existing is None:
+                cur = self.conn.execute(
+                    """
+                    INSERT INTO recipes (
+                        uid, title, description, ingredients, instructions, notes, nutrition,
+                        yield_text, prep_time, cook_time, total_time, source, source_url,
+                        canonical_url, image_path, ai_prompt, favorite, want_to_cook,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        recipe_uid,
+                        title,
+                        description,
+                        ingredients,
+                        instructions,
+                        notes,
+                        nutrition,
+                        yield_text,
+                        prep_time,
+                        cook_time,
+                        total_time,
+                        source,
+                        source_url,
+                        canonical,
+                        image_path,
+                        ai_prompt,
+                        int(favorite),
+                        int(want_to_cook),
+                        now,
+                        now,
+                    ),
+                )
+                recipe_id = int(cur.lastrowid)
+            else:
+                recipe_id = existing.id
+                # Notes are user-owned: never overwrite on re-import.
+                # Empty image/ai_prompt keeps previous values (URL re-import without
+                # a photo). Favorite / want_to_cook always take the incoming values
+                # so a Mela re-import can clear them.
+                self.conn.execute(
+                    """
+                    UPDATE recipes SET
+                        uid = ?, title = ?, description = ?, ingredients = ?, instructions = ?,
+                        nutrition = ?, yield_text = ?, prep_time = ?, cook_time = ?,
+                        total_time = ?, source = ?, source_url = ?, canonical_url = ?,
+                        image_path = COALESCE(NULLIF(?, ''), image_path),
+                        ai_prompt = COALESCE(NULLIF(?, ''), ai_prompt),
+                        favorite = ?, want_to_cook = ?, updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        recipe_uid,
+                        title,
+                        description,
+                        ingredients,
+                        instructions,
+                        nutrition,
+                        yield_text,
+                        prep_time,
+                        cook_time,
+                        total_time,
+                        source,
+                        source_url,
+                        canonical or canonicalize_url(existing.source_url) or "",
+                        image_path,
+                        ai_prompt,
+                        int(favorite),
+                        int(want_to_cook),
+                        now,
+                        recipe_id,
+                    ),
+                )
+            if tags is not None:
+                self._set_tags(recipe_id, tags)
+            elif existing is not None:
+                self._set_tags(recipe_id, existing.tags)
+            else:
+                self._set_tags(recipe_id, [])
         recipe = self.get(recipe_id)
         assert recipe is not None
         return recipe
 
     def set_tags(self, recipe_id: int, tags: list[str]) -> None:
-        self._set_tags(recipe_id, tags)
-        self.conn.execute(
-            "UPDATE recipes SET updated_at = ? WHERE id = ?",
-            (time.time(), recipe_id),
-        )
-        self.conn.commit()
+        with self.conn:
+            self._set_tags(recipe_id, tags)
+            self.conn.execute(
+                "UPDATE recipes SET updated_at = ? WHERE id = ?",
+                (time.time(), recipe_id),
+            )
 
     def set_title(self, recipe_id: int, title: str) -> None:
         cleaned = " ".join(str(title).split())
         if not cleaned:
             return
-        self.conn.execute(
-            "UPDATE recipes SET title = ?, updated_at = ? WHERE id = ?",
-            (cleaned, time.time(), recipe_id),
-        )
-        self._reindex_fts(recipe_id)
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute(
+                "UPDATE recipes SET title = ?, updated_at = ? WHERE id = ?",
+                (cleaned, time.time(), recipe_id),
+            )
+            self._reindex_fts(recipe_id)
 
     def set_favorite(self, recipe_id: int, value: bool) -> None:
-        self.conn.execute(
-            "UPDATE recipes SET favorite = ?, updated_at = ? WHERE id = ?",
-            (int(value), time.time(), recipe_id),
-        )
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute(
+                "UPDATE recipes SET favorite = ?, updated_at = ? WHERE id = ?",
+                (int(value), time.time(), recipe_id),
+            )
 
     def set_notes(self, recipe_id: int, notes: str) -> None:
         """Persist user notes; empty string clears them."""
-        self.conn.execute(
-            "UPDATE recipes SET notes = ?, updated_at = ? WHERE id = ?",
-            (str(notes or ""), time.time(), recipe_id),
-        )
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute(
+                "UPDATE recipes SET notes = ?, updated_at = ? WHERE id = ?",
+                (str(notes or ""), time.time(), recipe_id),
+            )
 
     def set_image_path(self, recipe_id: int, image_path: str) -> None:
         row = self.conn.execute(
@@ -550,11 +542,11 @@ class Store:
         ).fetchone()
         old = str(row["image_path"] or "") if row else ""
         new = str(image_path or "")
-        self.conn.execute(
-            "UPDATE recipes SET image_path = ?, updated_at = ? WHERE id = ?",
-            (new, time.time(), recipe_id),
-        )
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute(
+                "UPDATE recipes SET image_path = ?, updated_at = ? WHERE id = ?",
+                (new, time.time(), recipe_id),
+            )
         if old and old != new:
             forget_list_thumb(old)
             path = Path(old)
@@ -568,9 +560,9 @@ class Store:
         row = self.conn.execute(
             "SELECT image_path FROM recipes WHERE id = ?", (recipe_id,)
         ).fetchone()
-        self.conn.execute("DELETE FROM recipes_fts WHERE rowid = ?", (recipe_id,))
-        self.conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute("DELETE FROM recipes_fts WHERE rowid = ?", (recipe_id,))
+            self.conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
         if row and row["image_path"]:
             path_text = str(row["image_path"])
             forget_list_thumb(path_text)
@@ -585,11 +577,11 @@ class Store:
         """Delete every recipe, grocery item, and stored image. Returns recipe count removed."""
         rows = self.conn.execute("SELECT image_path FROM recipes").fetchall()
         count = self.count()
-        self.conn.execute("DELETE FROM recipes_fts")
-        self.conn.execute("DELETE FROM recipe_tags")
-        self.conn.execute("DELETE FROM recipes")
-        self.conn.execute("DELETE FROM grocery_items")
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute("DELETE FROM recipes_fts")
+            self.conn.execute("DELETE FROM recipe_tags")
+            self.conn.execute("DELETE FROM recipes")
+            self.conn.execute("DELETE FROM grocery_items")
         for row in rows:
             path_text = str(row["image_path"] or "")
             if not path_text:
@@ -640,20 +632,19 @@ class Store:
         position = int(row["m"]) + 1 if row else 0
         added = 0
         now = time.time()
-        for raw in texts:
-            text = " ".join(str(raw).split())
-            if not text:
-                continue
-            self.conn.execute(
-                "INSERT INTO grocery_items (text, checked, position, created_at) "
-                "VALUES (?, 0, ?, ?)",
-                (text, position, now),
-            )
-            position += 1
-            now += 0.001
-            added += 1
-        if added:
-            self.conn.commit()
+        with self.conn:
+            for raw in texts:
+                text = " ".join(str(raw).split())
+                if not text:
+                    continue
+                self.conn.execute(
+                    "INSERT INTO grocery_items (text, checked, position, created_at) "
+                    "VALUES (?, 0, ?, ?)",
+                    (text, position, now),
+                )
+                position += 1
+                now += 0.001
+                added += 1
         return added
 
     def update_grocery_text(self, item_id: int, text: str) -> bool:
@@ -661,26 +652,26 @@ class Store:
         cleaned = " ".join(str(text).split())
         if not cleaned:
             return False
-        cur = self.conn.execute(
-            "UPDATE grocery_items SET text = ? WHERE id = ?",
-            (cleaned, item_id),
-        )
-        self.conn.commit()
+        with self.conn:
+            cur = self.conn.execute(
+                "UPDATE grocery_items SET text = ? WHERE id = ?",
+                (cleaned, item_id),
+            )
         return int(cur.rowcount or 0) > 0
 
     def set_grocery_checked(self, item_id: int, checked: bool) -> None:
-        self.conn.execute(
-            "UPDATE grocery_items SET checked = ? WHERE id = ?",
-            (int(checked), item_id),
-        )
-        self.conn.commit()
+        with self.conn:
+            self.conn.execute(
+                "UPDATE grocery_items SET checked = ? WHERE id = ?",
+                (int(checked), item_id),
+            )
 
     def clear_grocery_done(self) -> int:
-        cur = self.conn.execute("DELETE FROM grocery_items WHERE checked = 1")
-        self.conn.commit()
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM grocery_items WHERE checked = 1")
         return int(cur.rowcount or 0)
 
     def clear_grocery_all(self) -> int:
-        cur = self.conn.execute("DELETE FROM grocery_items")
-        self.conn.commit()
+        with self.conn:
+            cur = self.conn.execute("DELETE FROM grocery_items")
         return int(cur.rowcount or 0)

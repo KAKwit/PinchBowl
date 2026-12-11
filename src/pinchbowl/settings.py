@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from pinchbowl.fonts import FONT_BY_ID
 from pinchbowl.paths import settings_path
+
+_NUM_ERRORS = (TypeError, ValueError, OverflowError)
 
 Listener = Callable[[], None]
 
@@ -83,6 +86,8 @@ class Settings:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return
+        if not isinstance(data, dict):
+            return
         scheme = str(data.get("color_scheme", self.color_scheme))
         if scheme in {"system", "light", "dark"}:
             self.color_scheme = scheme
@@ -91,7 +96,7 @@ class Settings:
             self.cook_color_scheme = cook_scheme
         try:
             self.font_size = max(12, min(22, int(data.get("font_size", self.font_size))))
-        except (TypeError, ValueError):
+        except _NUM_ERRORS:
             pass
         font_id = str(data.get("recipe_font", self.recipe_font))
         if font_id in FONT_BY_ID:
@@ -100,7 +105,7 @@ class Settings:
             self.nav_width = max(
                 NAV_MIN_SP, min(NAV_MAX_SP, int(data.get("nav_width", self.nav_width)))
             )
-        except (TypeError, ValueError):
+        except _NUM_ERRORS:
             pass
         try:
             raw_list = int(data.get("list_width", self.list_width))
@@ -108,7 +113,7 @@ class Settings:
             if raw_list == 400:
                 raw_list = 480
             self.list_width = max(360, min(600, raw_list))
-        except (TypeError, ValueError):
+        except _NUM_ERRORS:
             pass
         sort_key = str(data.get("list_sort", self.list_sort))
         if sort_key in SORT_KEYS:
@@ -125,21 +130,25 @@ class Settings:
         self.mela_watch_path = str(data.get("mela_watch_path", self.mela_watch_path) or "")
         try:
             self.mela_watch_mtime = float(data.get("mela_watch_mtime", self.mela_watch_mtime))
-        except (TypeError, ValueError):
+        except _NUM_ERRORS:
             pass
         try:
             self.mela_watch_size = max(0, int(data.get("mela_watch_size", self.mela_watch_size)))
-        except (TypeError, ValueError):
+        except _NUM_ERRORS:
             pass
         if "welcome_seen" in data:
             self.welcome_seen = bool(data.get("welcome_seen"))
         try:
-            self.window_width = max(420, min(10000, int(data.get("window_width", self.window_width))))
-        except (TypeError, ValueError):
+            self.window_width = max(
+                420, min(10000, int(data.get("window_width", self.window_width)))
+            )
+        except _NUM_ERRORS:
             pass
         try:
-            self.window_height = max(480, min(10000, int(data.get("window_height", self.window_height))))
-        except (TypeError, ValueError):
+            self.window_height = max(
+                480, min(10000, int(data.get("window_height", self.window_height)))
+            )
+        except _NUM_ERRORS:
             pass
         if "window_maximized" in data:
             self.window_maximized = bool(data.get("window_maximized"))
@@ -167,7 +176,10 @@ class Settings:
         }
         path: Path = self._path
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        text = json.dumps(payload, indent=2) + "\n"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
 
     def update(self, notify: bool = True, **values: object) -> None:
         changed = False

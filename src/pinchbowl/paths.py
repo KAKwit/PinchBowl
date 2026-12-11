@@ -9,7 +9,7 @@ APP_TAGLINE = "mise en place"
 
 
 def version() -> str:
-    return os.environ.get("PINCHBOWL_VERSION") or "1.0.65"
+    return os.environ.get("PINCHBOWL_VERSION") or "1.0.68"
 
 
 def project_root() -> Path:

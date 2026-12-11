@@ -85,9 +85,7 @@ def test_subsearch_narrows_previous_results(store: Store) -> None:
     ]
 
 
-def test_result_metas_description_and_icon_fallback(
-    store: Store, tmp_xdg: Path
-) -> None:
+def test_result_metas_description_and_icon_fallback(store: Store, tmp_xdg: Path) -> None:
     plain = store.upsert_recipe(
         title="Plain Toast",
         ingredients="bread",
@@ -114,9 +112,7 @@ def test_result_metas_description_and_icon_fallback(
     )
     provider = SearchProvider(store)
 
-    metas = provider.result_metas(
-        [str(plain.id), str(tagged.id), str(pictured.id), "nope", "0"]
-    )
+    metas = provider.result_metas([str(plain.id), str(tagged.id), str(pictured.id), "nope", "0"])
     assert len(metas) == 3
 
     plain_meta = metas[0]

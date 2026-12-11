@@ -54,6 +54,29 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.68" date="2026-12-11">
+      <description>
+        <p>
+          Quality pass: safer Mela export, store transactions, timer link
+          accuracy, CI tests/ruff, and clearer import errors.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.67" date="2026-12-11">
+      <description>
+        <p>
+          Quiet a harmless Wayland frame-timing Gdk warning on the console.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.66" date="2026-12-11">
+      <description>
+        <p>
+          Harden imports and links: only open http(s) source URLs, bound
+          untrusted reads, and treat toast titles as plain text.
+        </p>
+      </description>
+    </release>
     <release version="1.0.65" date="2026-11-28">
       <description>
         <p>

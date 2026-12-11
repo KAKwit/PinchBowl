@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import urllib.request
+import logging
 from pathlib import Path
+from threading import Thread
 
 import gi
 
@@ -15,9 +16,11 @@ from pinchbowl.adjust_dialog import AdjustDialog
 from pinchbowl.ai_generate_view import AiGenerateView
 from pinchbowl.ai_paste import is_ai_recipe
 from pinchbowl.cook_view import CookView
-from pinchbowl.groceries_dialog import grocery_candidate_lines, present_groceries_dialog
+from pinchbowl.groceries_dialog import present_groceries_dialog
 from pinchbowl.groceries_view import GroceriesView
+from pinchbowl.httpfetch import fetch_text, friendly_fetch_error
 from pinchbowl.images import apply_mapped_image
+from pinchbowl.ingredients import grocery_candidate_lines
 from pinchbowl.mela import MelaExportSession, MelaImportSession
 from pinchbowl.mela_watch import MelaWatch
 from pinchbowl.models import Recipe
@@ -44,8 +47,11 @@ from pinchbowl.sidebar import Sidebar
 from pinchbowl.store import Store
 from pinchbowl.textutil import decode_entities
 from pinchbowl.timer_controller import TimerController
+from pinchbowl.toasts import plain_toast
 from pinchbowl.urls import clean_url, openable_url
 from pinchbowl.welcome_dialog import WelcomeDialog
+
+log = logging.getLogger(__name__)
 
 # Recipe list column — Newsflash article-list range (sp).
 _LIST_MIN_SP = 360
@@ -79,6 +85,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._mela_import_gen = 0
         self._mela_export_gen = 0
         self._mela_import_busy = False
+        self._mela_export_session: MelaExportSession | None = None
         self._mela_watch: MelaWatch | None = None
         self._welcome_dialog: WelcomeDialog | None = None
         self._welcome_scheduled = False
@@ -199,6 +206,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.recipe_view.on_toggle_favorite = self._toggle_favorite
         self.recipe_view.on_edit_tags = self._edit_tags
         self.recipe_view.on_set_image = self._set_recipe_image
+        self.recipe_view.on_toast = self._toast
         self.recipe_view.on_save_notes = self._save_recipe_notes
 
         menu = Gio.Menu()
@@ -271,21 +279,15 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.default_inner.connect("notify::collapsed", self._sync_list_chrome)
         self.default_inner.connect("notify::show-content", self._sync_list_chrome)
 
-        self.default_list_page = Adw.NavigationPage.new(
-            Adw.LayoutSlot.new("list"), "Recipes"
-        )
+        self.default_list_page = Adw.NavigationPage.new(Adw.LayoutSlot.new("list"), "Recipes")
         self.default_list_page.set_tag("list")
         self.default_list_page.set_can_pop(False)
-        self.default_detail_page = Adw.NavigationPage.new(
-            Adw.LayoutSlot.new("detail"), "Recipe"
-        )
+        self.default_detail_page = Adw.NavigationPage.new(Adw.LayoutSlot.new("detail"), "Recipe")
         self.default_detail_page.set_tag("detail")
         self.default_inner.set_sidebar(self.default_list_page)
         self.default_inner.set_content(self.default_detail_page)
 
-        default_sidebar_page = Adw.NavigationPage.new(
-            Adw.LayoutSlot.new("sidebar"), "Navigation"
-        )
+        default_sidebar_page = Adw.NavigationPage.new(Adw.LayoutSlot.new("sidebar"), "Navigation")
         default_sidebar_page.set_tag("sidebar")
         default_inner_page = Adw.NavigationPage.new(self.default_inner, "inner")
         default_inner_page.set_tag("inner")
@@ -304,9 +306,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.medium_outer.set_sidebar_width_fraction(0.5)
         self.medium_outer.connect("notify::collapsed", self._sync_list_chrome)
         self.medium_outer.connect("notify::show-content", self._sync_list_chrome)
-        self.medium_outer.connect(
-            "notify::show-content", self._on_nav_collapsed_changed
-        )
+        self.medium_outer.connect("notify::show-content", self._on_nav_collapsed_changed)
 
         self.medium_inner = Adw.NavigationSplitView()
         self.medium_inner.set_min_sidebar_width(NAV_MIN_SP)
@@ -318,14 +318,10 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.medium_inner.connect("notify::collapsed", self._on_nav_collapsed_changed)
         self.medium_inner.connect("notify::show-content", self._on_nav_collapsed_changed)
 
-        medium_sidebar_page = Adw.NavigationPage.new(
-            Adw.LayoutSlot.new("sidebar"), "Navigation"
-        )
+        medium_sidebar_page = Adw.NavigationPage.new(Adw.LayoutSlot.new("sidebar"), "Navigation")
         medium_sidebar_page.set_tag("sidebar")
         medium_sidebar_page.set_can_pop(False)
-        self.medium_list_page = Adw.NavigationPage.new(
-            Adw.LayoutSlot.new("list"), "Recipes"
-        )
+        self.medium_list_page = Adw.NavigationPage.new(Adw.LayoutSlot.new("list"), "Recipes")
         self.medium_list_page.set_tag("list")
         self.medium_list_page.set_can_pop(False)
         self.medium_inner.set_sidebar(medium_sidebar_page)
@@ -333,9 +329,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
 
         medium_lists_page = Adw.NavigationPage.new(self.medium_inner, "lists")
         medium_lists_page.set_tag("lists")
-        self.medium_detail_page = Adw.NavigationPage.new(
-            Adw.LayoutSlot.new("detail"), "Recipe"
-        )
+        self.medium_detail_page = Adw.NavigationPage.new(Adw.LayoutSlot.new("detail"), "Recipe")
         self.medium_detail_page.set_tag("detail")
         self.medium_outer.set_sidebar(medium_lists_page)
         self.medium_outer.set_content(self.medium_detail_page)
@@ -421,12 +415,12 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             return
         self.refresh()
         label = f"Imported {count} new recipe" + ("" if count == 1 else "s")
-        self.toaster.add_toast(Adw.Toast(title=label))
+        self.toaster.add_toast(plain_toast(label))
 
     def _on_mela_watch_error(self, message: str) -> None:
         if self._closed:
             return
-        self.toaster.add_toast(Adw.Toast(title=message))
+        self.toaster.add_toast(plain_toast(message))
 
     def _restart_mela_watch(self) -> None:
         if self._mela_watch is None:
@@ -459,15 +453,11 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.add_action(self._export_melarecipe_action)
 
         self._export_schema_action = Gio.SimpleAction.new("export-schema", None)
-        self._export_schema_action.connect(
-            "activate", lambda *_: self._export_recipe("schema")
-        )
+        self._export_schema_action.connect("activate", lambda *_: self._export_recipe("schema"))
         self.add_action(self._export_schema_action)
 
         self._delete_recipe_action = Gio.SimpleAction.new("delete-recipe", None)
-        self._delete_recipe_action.connect(
-            "activate", lambda *_: self._delete_recipe()
-        )
+        self._delete_recipe_action.connect("activate", lambda *_: self._delete_recipe())
         self.add_action(self._delete_recipe_action)
         self._sync_selection_actions()
 
@@ -482,9 +472,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         sort_dir = Gio.SimpleAction.new_stateful(
             "sort-dir",
             GLib.VariantType.new("s"),
-            GLib.Variant.new_string(
-                "asc" if self.settings.list_sort_ascending else "desc"
-            ),
+            GLib.Variant.new_string("asc" if self.settings.list_sort_ascending else "desc"),
         )
         sort_dir.connect("change-state", self._on_sort_dir)
         self.add_action(sort_dir)
@@ -510,15 +498,11 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         sort_dir = self.lookup_action("sort-dir")
         if isinstance(sort_dir, Gio.SimpleAction):
             sort_dir.set_state(
-                GLib.Variant.new_string(
-                    "asc" if self.settings.list_sort_ascending else "desc"
-                )
+                GLib.Variant.new_string("asc" if self.settings.list_sort_ascending else "desc")
             )
         self._sync_sort_icon()
 
-    def _on_sort_by(
-        self, action: Gio.SimpleAction, value: GLib.Variant | None
-    ) -> None:
+    def _on_sort_by(self, action: Gio.SimpleAction, value: GLib.Variant | None) -> None:
         if value is None:
             return
         key = value.get_string()
@@ -528,9 +512,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.settings.update(list_sort=key, notify=False)
         self._apply_list_view()
 
-    def _on_sort_dir(
-        self, action: Gio.SimpleAction, value: GLib.Variant | None
-    ) -> None:
+    def _on_sort_dir(self, action: Gio.SimpleAction, value: GLib.Variant | None) -> None:
         if value is None:
             return
         ascending = value.get_string() == "asc"
@@ -793,9 +775,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             ):
                 row.set_match_hint(None)
                 continue
-            matched = matched_token_labels(
-                row.title, row.ingredients, row.tags, tokens
-            )
+            matched = matched_token_labels(row.title, row.ingredients, row.tags, tokens)
             if matched:
                 row.set_match_hint("Matches: " + ", ".join(matched))
             else:
@@ -911,11 +891,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
 
     def _open_recipe_row(self, row: RecipeRow) -> None:
         detail = self.recipe_view.recipe
-        if (
-            row.recipe_id == self._current_id
-            and detail is not None
-            and detail.id == row.recipe_id
-        ):
+        if row.recipe_id == self._current_id and detail is not None and detail.id == row.recipe_id:
             # Same recipe already loaded (narrow: back to list, tap again).
             if self._recipe_nav_collapsed():
                 self._set_show_recipe_content(True)
@@ -953,7 +929,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.refresh()
         self.recipe_view.show_empty()
         label = f"Cleared {count} recipe" + ("" if count == 1 else "s")
-        self.toaster.add_toast(Adw.Toast(title=label))
+        self.toaster.add_toast(plain_toast(label))
 
     def _on_defaults_restored(self) -> None:
         self.apply_layout_from_settings()
@@ -962,7 +938,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._sync_sort_actions_from_settings()
         self.groceries_view.sync_sort_from_settings()
         self.refresh()
-        self.toaster.add_toast(Adw.Toast(title="Defaults restored"))
+        self.toaster.add_toast(plain_toast("Defaults restored"))
 
     def _show_welcome(self) -> None:
         if self._closed:
@@ -1010,8 +986,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         dialog.add_acknowledgement_section(
             "Timer alarm",
             [
-                "Alarm clock beep by Kesu (CC0) "
-                "https://freesound.org/people/Kesu/sounds/182351/",
+                "Alarm clock beep by Kesu (CC0) https://freesound.org/people/Kesu/sounds/182351/",
             ],
         )
         dialog.present(self)
@@ -1098,9 +1073,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._cook_was_fullscreen = self.is_fullscreen()
         self._cook_active = True
         factor, units = self.recipe_view.adjust_state()
-        self.cook_view.load_recipe(
-            recipe, adjust_factor=factor, adjust_units=units
-        )
+        self.cook_view.load_recipe(recipe, adjust_factor=factor, adjust_units=units)
         self.mode_stack.set_visible_child_name("cook")
         self._refresh_appearance()
         if not self.is_fullscreen():
@@ -1120,6 +1093,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         if self._cook_was_maximized and not self.is_maximized():
             # Unfullscreen is async; restore maximize on the next idle.
             GLib.idle_add(self._restore_maximized_after_cook)
+
     def _restore_maximized_after_cook(self) -> bool:
         if not self.is_fullscreen() and not self.is_maximized():
             self.maximize()
@@ -1142,7 +1116,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if not added:
                 return
             label = f"Added {added} item" + ("" if added == 1 else "s") + " to Groceries"
-            self.toaster.add_toast(Adw.Toast(title=label))
+            self.toaster.add_toast(plain_toast(label))
             self.sidebar.select_filter("groceries")
 
         present_groceries_dialog(self, lines, on_add=on_add)
@@ -1152,7 +1126,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self.groceries_view.reload()
         if removed:
             label = f"Cleared {removed} done item" + ("" if removed == 1 else "s")
-            self.toaster.add_toast(Adw.Toast(title=label))
+            self.toaster.add_toast(plain_toast(label))
 
     def _clear_grocery_all(self) -> None:
         items = self.store.list_grocery_items()
@@ -1173,7 +1147,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 return
             self.store.clear_grocery_all()
             self.groceries_view.reload()
-            self.toaster.add_toast(Adw.Toast(title="Groceries cleared"))
+            self.toaster.add_toast(plain_toast("Groceries cleared"))
 
         dialog.connect("response", on_response)
         dialog.present(self)
@@ -1376,9 +1350,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 Gdk.KEY_KP_Home,
                 Gdk.KEY_KP_End,
             ):
-                return self.cook_view.on_key_pressed(
-                    _controller, keyval, _keycode, state
-                )
+                return self.cook_view.on_key_pressed(_controller, keyval, _keycode, state)
             return False
         if keyval not in (Gdk.KEY_Delete, Gdk.KEY_KP_Delete):
             return False
@@ -1414,7 +1386,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             self._sync_selection_actions()
             self.recipe_view.show_empty()
             self.refresh()
-            self.toaster.add_toast(Adw.Toast(title="Recipe deleted"))
+            self.toaster.add_toast(plain_toast("Recipe deleted"))
 
         dialog.connect("response", on_response)
         dialog.present(self)
@@ -1441,7 +1413,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         if not url:
             return
         copy_text(self, url)
-        self.toaster.add_toast(Adw.Toast(title="Link copied"))
+        self.toaster.add_toast(plain_toast("Link copied"))
 
     def _share_source(self) -> None:
         url = self._source_url()
@@ -1472,7 +1444,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 return
             url = clean_url(entry.get_text())
             if not url:
-                self.toaster.add_toast(Adw.Toast(title="Enter a valid URL"))
+                self.toaster.add_toast(plain_toast("Enter a valid URL"))
                 return
             self._import_url_async(url)
 
@@ -1482,31 +1454,25 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         entry.grab_focus()
 
     def _import_url_async(self, url: str) -> None:
-        self.toaster.add_toast(Adw.Toast(title="Fetching recipe…"))
+        self.toaster.add_toast(plain_toast("Fetching recipe…"))
         self._url_import_gen += 1
         gen = self._url_import_gen
 
         def work() -> None:
             try:
-                req = urllib.request.Request(
-                    url,
-                    headers={"User-Agent": f"PinchBowl/{version()} (GNOME recipe app)"},
-                )
-                with urllib.request.urlopen(req, timeout=20) as resp:
-                    html = resp.read().decode("utf-8", errors="replace")
+                html = fetch_text(url)
                 mapped = extract_recipe_from_html(html, page_url=url)
                 if mapped is not None:
                     mapped = apply_mapped_image(mapped, default_page_url=url)
                 GLib.idle_add(self._finish_url_import, mapped, gen)
             except Exception as exc:
-                GLib.idle_add(self._toast_error, f"Import failed: {exc}", gen)
-
-        from threading import Thread
+                log.debug("URL import failed for %s", url, exc_info=True)
+                GLib.idle_add(self._toast_error, friendly_fetch_error(exc), gen)
 
         Thread(target=work, daemon=True).start()
 
     def _toast(self, message: str) -> None:
-        self.toaster.add_toast(Adw.Toast(title=message))
+        self.toaster.add_toast(plain_toast(message))
 
     def _toast_error(self, message: str, gen: int | None = None) -> bool:
         if self._closed:
@@ -1559,9 +1525,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         if self._closed or gen != self._url_import_gen:
             return False
         if mapped is None:
-            self.toaster.add_toast(
-                Adw.Toast(title="No Schema.org Recipe found on that page")
-            )
+            self.toaster.add_toast(plain_toast("No Schema.org Recipe found on that page"))
             return False
         try:
             mapped = dict(mapped)
@@ -1570,12 +1534,12 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             mapped.pop("tags", None)  # URL import never assigns tags
             recipe = self.store.upsert_recipe(**mapped)
         except Exception as exc:
-            self.toaster.add_toast(Adw.Toast(title=f"Import failed: {exc}"))
+            self.toaster.add_toast(plain_toast(f"Import failed: {exc}"))
             return False
         self._current_id = recipe.id
         self._sync_selection_actions()
         self.refresh()
-        self.toaster.add_toast(Adw.Toast(title=f"Added “{recipe.title}”"))
+        self.toaster.add_toast(plain_toast(f"Added “{recipe.title}”"))
         return False
 
     def _import_recipe(self) -> None:
@@ -1601,14 +1565,14 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             try:
                 recipe = import_recipe_file(path, self.store)
             except Exception as exc:
-                self.toaster.add_toast(Adw.Toast(title=f"Import failed: {exc}"))
+                self.toaster.add_toast(plain_toast(f"Import failed: {exc}"))
                 return
             self._current_id = recipe.id
             self._sync_selection_actions()
             self._filter = ("all", None)
             self.sidebar.select_filter("all")
             self.refresh()
-            self.toaster.add_toast(Adw.Toast(title=f"Imported “{recipe.title}”"))
+            self.toaster.add_toast(plain_toast(f"Imported “{recipe.title}”"))
 
         dialog.open(self, None, on_open)
 
@@ -1653,9 +1617,9 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             try:
                 path.write_bytes(payload)
             except OSError as exc:
-                self.toaster.add_toast(Adw.Toast(title=f"Export failed: {exc}"))
+                self.toaster.add_toast(plain_toast(f"Export failed: {exc}"))
                 return
-            self.toaster.add_toast(Adw.Toast(title=f"Exported “{recipe.title}”"))
+            self.toaster.add_toast(plain_toast(f"Exported “{recipe.title}”"))
 
         dialog.save(self, None, on_save)
 
@@ -1685,19 +1649,17 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         dialog.open(self, None, on_open)
 
     def _run_mela_import(self, path: Path) -> None:
-        if self._mela_import_busy or (
-            self._mela_watch is not None and self._mela_watch.importing
-        ):
-            self.toaster.add_toast(Adw.Toast(title="A Mela import is already running"))
+        if self._mela_import_busy or (self._mela_watch is not None and self._mela_watch.importing):
+            self.toaster.add_toast(plain_toast("A Mela import is already running"))
             return
         try:
             session = MelaImportSession(path, self.store)
         except Exception as exc:
-            self.toaster.add_toast(Adw.Toast(title=f"Import failed: {exc}"))
+            self.toaster.add_toast(plain_toast(f"Import failed: {exc}"))
             return
         if session.total == 0:
             session.close()
-            self.toaster.add_toast(Adw.Toast(title="No recipes found in that file"))
+            self.toaster.add_toast(plain_toast("No recipes found in that file"))
             return
 
         self._mela_import_gen += 1
@@ -1742,7 +1704,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if self._closed or gen != self._mela_import_gen:
                 return
             self.refresh()
-            self.toaster.add_toast(Adw.Toast(title=message))
+            self.toaster.add_toast(plain_toast(message))
 
         def on_response(_d: Adw.AlertDialog, response: str) -> None:
             nonlocal cancelled
@@ -1757,11 +1719,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if cancelled:
                 n = session.imported
                 total = session.total
-                finish(
-                    f"Imported {n} of {total} (cancelled)"
-                    if n
-                    else "Import cancelled"
-                )
+                finish(f"Imported {n} of {total} (cancelled)" if n else "Import cancelled")
                 return False
             try:
                 result = session.import_next()
@@ -1770,9 +1728,11 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 return False
             if result is None:
                 n = session.imported
-                finish(
-                    f"Imported {n} recipe" + ("" if n == 1 else "s")
-                )
+                skipped = session.skipped
+                message = f"Imported {n} recipe" + ("" if n == 1 else "s")
+                if skipped:
+                    message += f", skipped {skipped}"
+                finish(message)
                 return False
             index, title = result
             total = session.total
@@ -1788,7 +1748,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     def _export_mela(self) -> None:
         recipes = self.store.list_recipes(sort="title", ascending=True)
         if not recipes:
-            self.toaster.add_toast(Adw.Toast(title="No recipes to export"))
+            self.toaster.add_toast(plain_toast("No recipes to export"))
             return
 
         dialog = Gtk.FileDialog(title="Export Mela recipes")
@@ -1820,9 +1780,10 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         try:
             session = MelaExportSession(path, recipes)
         except Exception as exc:
-            self.toaster.add_toast(Adw.Toast(title=f"Export failed: {exc}"))
+            self.toaster.add_toast(plain_toast(f"Export failed: {exc}"))
             return
 
+        self._mela_export_session = session
         self._mela_export_gen += 1
         gen = self._mela_export_gen
         cancelled = False
@@ -1857,13 +1818,15 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if discard:
                 session.discard()
             session.close()
+            if self._mela_export_session is session:
+                self._mela_export_session = None
             try:
                 alert.force_close()
             except Exception:
                 pass
             if self._closed or gen != self._mela_export_gen:
                 return
-            self.toaster.add_toast(Adw.Toast(title=message))
+            self.toaster.add_toast(plain_toast(message))
 
         def on_response(_d: Adw.AlertDialog, response: str) -> None:
             nonlocal cancelled
@@ -1874,6 +1837,8 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if self._closed or gen != self._mela_export_gen:
                 session.discard()
                 session.close()
+                if self._mela_export_session is session:
+                    self._mela_export_session = None
                 return False
             if cancelled:
                 finish("Export cancelled", discard=True)
@@ -2008,25 +1973,19 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         # Newsflash-style bands on the shell BreakpointBin (sp). Adw applies
         # only the last matching breakpoint — each handler sets full state.
         # Ingredient stacking stays on the detail BreakpointBin (~1100sp).
-        wide_collapse = Adw.Breakpoint.new(
-            Adw.BreakpointCondition.parse("max-width: 1000sp")
-        )
+        wide_collapse = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1000sp"))
         wide_collapse.connect("apply", self._on_shell_nav_overlay_apply)
         wide_collapse.connect("unapply", self._on_shell_wide_apply)
         self.shell_bin.add_breakpoint(wide_collapse)
 
         medium = Adw.Breakpoint.new(
-            Adw.BreakpointCondition.parse(
-                "max-width: 800sp and min-width: 500sp"
-            )
+            Adw.BreakpointCondition.parse("max-width: 800sp and min-width: 500sp")
         )
         medium.connect("apply", self._on_shell_medium_apply)
         medium.connect("unapply", self._on_shell_medium_unapply)
         self.shell_bin.add_breakpoint(medium)
 
-        narrow = Adw.Breakpoint.new(
-            Adw.BreakpointCondition.parse("max-width: 500sp")
-        )
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 500sp"))
         narrow.connect("apply", self._on_shell_narrow_apply)
         narrow.connect("unapply", self._on_shell_narrow_unapply)
         self.shell_bin.add_breakpoint(narrow)
@@ -2232,6 +2191,12 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._closed = True
         if self._mela_watch is not None:
             self._mela_watch.stop()
+        export = self._mela_export_session
+        if export is not None:
+            self._mela_export_session = None
+            self._mela_export_gen += 1
+            export.discard()
+            export.close()
         if self._cook_active:
             self._release_idle_inhibit()
         self.timers.clear()
@@ -2242,7 +2207,9 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             "list_width": listing,
         }
         if self._cook_active or self.is_fullscreen():
-            kwargs["window_maximized"] = self._cook_was_maximized if self._cook_active else self.is_maximized()
+            kwargs["window_maximized"] = (
+                self._cook_was_maximized if self._cook_active else self.is_maximized()
+            )
         else:
             kwargs["window_width"] = self.get_width()
             kwargs["window_height"] = self.get_height()

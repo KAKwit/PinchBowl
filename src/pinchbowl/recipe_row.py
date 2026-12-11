@@ -103,9 +103,7 @@ class RecipeRow(Gtk.ListBoxRow):
             meta.append(_meta_part("alarm-symbolic", recipe.time_label))
 
         if recipe.tags:
-            meta.append(
-                _meta_part("user-bookmarks-symbolic", ", ".join(recipe.tags))
-            )
+            meta.append(_meta_part("user-bookmarks-symbolic", ", ".join(recipe.tags)))
 
         if is_ai_recipe(
             source=recipe.source,
@@ -116,11 +114,7 @@ class RecipeRow(Gtk.ListBoxRow):
         else:
             label, is_web = source_display(recipe.source_url, recipe.source)
             if label:
-                icon = (
-                    "insert-link-symbolic"
-                    if is_web
-                    else "x-office-address-book-symbolic"
-                )
+                icon = "insert-link-symbolic" if is_web else "x-office-address-book-symbolic"
                 meta.append(_meta_part(icon, label))
 
         col.append(title)

@@ -7,13 +7,13 @@ import pytest
 
 from pinchbowl.ai_paste import (
     AI_SOURCE_LABEL,
+    MAX_PASTE_CHARS,
     PasteParseError,
     build_ai_prompt,
     extract_json_candidates,
     is_ai_recipe,
     parse_ai_paste,
 )
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -67,3 +67,19 @@ def test_is_ai_recipe() -> None:
     assert is_ai_recipe(source="ai generated/")
     assert is_ai_recipe(source_url="https://ai generated/")
     assert not is_ai_recipe(source="recipetineats.com", source_url="https://x.test/r")
+
+
+def test_parse_rejects_oversized_paste() -> None:
+    with pytest.raises(PasteParseError, match="too large"):
+        parse_ai_paste("x" * (MAX_PASTE_CHARS + 1))
+
+
+def test_parse_pathological_brackets_fail_fast() -> None:
+    # Many openers used to make extract_json_candidates quadratic; must stay quick.
+    import time
+
+    blob = "[" * 20_000
+    start = time.perf_counter()
+    with pytest.raises(PasteParseError):
+        parse_ai_paste(blob)
+    assert time.perf_counter() - start < 2.0

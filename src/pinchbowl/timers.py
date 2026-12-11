@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import itertools
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
 
 from pinchbowl.paths import data_dir
 
@@ -20,7 +20,7 @@ _GAP_MS = 450
 
 _gsound_ctx = None
 _gsound_unavailable = False
-_alarm_session: "_AlarmSession | None" = None
+_alarm_session: _AlarmSession | None = None
 
 
 def _glib():
@@ -238,11 +238,7 @@ class _AlarmSession:
             self._active = False
             return
 
-        if (
-            not self._active
-            or self._cancellable.is_cancelled()
-            or self._plays_done >= _MAX_PLAYS
-        ):
+        if not self._active or self._cancellable.is_cancelled() or self._plays_done >= _MAX_PLAYS:
             self._active = False
             return
 

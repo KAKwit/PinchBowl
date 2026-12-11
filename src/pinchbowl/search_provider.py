@@ -110,9 +110,7 @@ class SearchProvider:
         recipes = self.store.list_recipes(filter_key="all", query=query)
         return [str(r.id) for r in recipes]
 
-    def subsearch_results(
-        self, previous_results: list[str], terms: list[str]
-    ) -> list[str]:
+    def subsearch_results(self, previous_results: list[str], terms: list[str]) -> list[str]:
         if not previous_results:
             return []
         hits = set(self.initial_results(terms))
@@ -162,9 +160,7 @@ class SearchProvider:
             Gio.bus_unown_name(self._owner_id)
             self._owner_id = 0
 
-    def _on_bus_acquired(
-        self, connection: Gio.DBusConnection, _name: str
-    ) -> None:
+    def _on_bus_acquired(self, connection: Gio.DBusConnection, _name: str) -> None:
         node = Gio.DBusNodeInfo.new_for_xml(INTERFACE_XML)
         interface = node.lookup_interface(INTERFACE_NAME)
         if interface is None:
@@ -214,13 +210,9 @@ class SearchProvider:
                 for meta in metas:
                     entry = GLib.VariantBuilder.new(GLib.VariantType.new("a{sv}"))
                     for key, value in meta.items():
-                        entry.add_value(
-                            GLib.Variant("{sv}", (key, value))
-                        )
+                        entry.add_value(GLib.Variant("{sv}", (key, value)))
                     builder.add_value(entry.end())
-                invocation.return_value(
-                    GLib.Variant.new_tuple(builder.end())
-                )
+                invocation.return_value(GLib.Variant.new_tuple(builder.end()))
             elif method_name == "ActivateResult":
                 identifier, _terms, _timestamp = parameters.unpack()
                 if self.on_activate_result is not None:

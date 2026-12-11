@@ -202,11 +202,7 @@ class Sidebar(Gtk.Box):
             row = self.list.get_row_at_index(i)
             if row is None:
                 break
-            if (
-                isinstance(row, _NavRow)
-                and row.filter_key == key
-                and row.filter_tag == tag
-            ):
+            if isinstance(row, _NavRow) and row.filter_key == key and row.filter_tag == tag:
                 self.list.select_row(row)
                 return
             i += 1
@@ -222,9 +218,7 @@ class Sidebar(Gtk.Box):
         for row in self._tag_rows:
             row.set_visible(self._tags_expanded)
         if self._tags_chevron is not None:
-            icon = (
-                "pan-down-symbolic" if self._tags_expanded else "pan-end-symbolic"
-            )
+            icon = "pan-down-symbolic" if self._tags_expanded else "pan-end-symbolic"
             self._tags_chevron.set_from_icon_name(icon)
 
     def _toggle_tags(self) -> None:

@@ -10,12 +10,28 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk
+
+
+def _http_uri(uri: str) -> str | None:
+    """Return ``uri`` if it is http(s); otherwise None."""
+    text = (uri or "").strip()
+    lower = text.lower()
+    if lower.startswith("https://") or lower.startswith("http://"):
+        return text
+    return None
 
 
 def open_uri(parent: Gtk.Window | None, uri: str) -> None:
     """Open ``uri`` in the default handler (OpenURI portal when sandboxed)."""
-    launcher = Gtk.UriLauncher.new(uri)
+    safe = _http_uri(uri)
+    if safe is None:
+        return
+    launcher = Gtk.UriLauncher.new(safe)
     launcher.launch(parent, None, None, None)
 
 
@@ -38,6 +54,9 @@ def open_default_browser() -> bool:
 
 def share_uri(parent: Gtk.Window | None, uri: str) -> None:
     """Offer ``uri`` via the OpenURI portal app chooser (ask=True)."""
+    safe = _http_uri(uri)
+    if safe is None:
+        return
     try:
         proxy = Gio.DBusProxy.new_for_bus_sync(
             Gio.BusType.SESSION,
@@ -49,7 +68,7 @@ def share_uri(parent: Gtk.Window | None, uri: str) -> None:
             None,
         )
     except GLib.Error:
-        open_uri(parent, uri)
+        open_uri(parent, safe)
         return
 
     # Empty parent_window is accepted; prefer ask so the user picks the app.
@@ -58,14 +77,14 @@ def share_uri(parent: Gtk.Window | None, uri: str) -> None:
             "OpenURI",
             GLib.Variant(
                 "(ssa{sv})",
-                ("", uri, {"ask": GLib.Variant("b", True)}),
+                ("", safe, {"ask": GLib.Variant("b", True)}),
             ),
             Gio.DBusCallFlags.NONE,
             -1,
             None,
         )
     except GLib.Error:
-        open_uri(parent, uri)
+        open_uri(parent, safe)
 
 
 def _clipboard_for(widget: Gtk.Widget) -> Gdk.Clipboard | None:

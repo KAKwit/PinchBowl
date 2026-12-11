@@ -363,11 +363,17 @@ class AiGenerateView(Gtk.Box):
             return
         try:
             result = parse_ai_paste(raw)
-        except PasteParseError as exc:
+        except (PasteParseError, RecursionError) as exc:
             self._parsed = None
             self.add_btn.set_sensitive(False)
             self.preview_stack.set_visible_child_name("empty")
-            self._set_error(str(exc))
+            if isinstance(exc, RecursionError):
+                self._set_error(
+                    "Couldn’t parse that paste. Ask the AI for a simpler "
+                    "Schema.org Recipe JSON block."
+                )
+            else:
+                self._set_error(str(exc))
             return
 
         self._parsed = result

@@ -134,9 +134,7 @@ class CookView(Gtk.Box):
         steps_clamp.set_child(self.steps_box)
         self.steps_scroll.set_child(steps_clamp)
 
-        scroll_ctl = Gtk.EventControllerScroll.new(
-            Gtk.EventControllerScrollFlags.VERTICAL
-        )
+        scroll_ctl = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
         scroll_ctl.connect("scroll", self._on_steps_scroll)
         self.steps_scroll.add_controller(scroll_ctl)
 
@@ -199,12 +197,8 @@ class CookView(Gtk.Box):
         cook_bp = Adw.Breakpoint.new(
             Adw.BreakpointCondition.parse(f"max-width: {_COOK_NARROW_SP}sp")
         )
-        cook_bp.connect(
-            "apply", lambda *_: self.body_split.set_collapsed(True)
-        )
-        cook_bp.connect(
-            "unapply", lambda *_: self.body_split.set_collapsed(False)
-        )
+        cook_bp.connect("apply", lambda *_: self.body_split.set_collapsed(True))
+        cook_bp.connect("unapply", lambda *_: self.body_split.set_collapsed(False))
         cook_bin.add_breakpoint(cook_bp)
         self.append(cook_bin)
 
@@ -328,9 +322,7 @@ class CookView(Gtk.Box):
 
         self._update_progress()
 
-    def _make_step_row(
-        self, marker: str | None, body_text: str, num_chars: int
-    ) -> Gtk.Box:
+    def _make_step_row(self, marker: str | None, body_text: str, num_chars: int) -> Gtk.Box:
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         row.add_css_class("pb-cook-step")
         row.set_hexpand(True)
@@ -413,9 +405,7 @@ class CookView(Gtk.Box):
             row.add_controller(click)
             self.ingredients_box.append(row)
 
-    def _clear_checked_ingredients(
-        self, *, except_widget: Gtk.Widget | None = None
-    ) -> None:
+    def _clear_checked_ingredients(self, *, except_widget: Gtk.Widget | None = None) -> None:
         # Exclusive highlight (same as recipe detail) — not a multi-tick list.
         child = self.ingredients_box.get_first_child()
         while child is not None:

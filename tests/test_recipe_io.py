@@ -11,7 +11,6 @@ from pinchbowl.recipe_io import (
     import_recipe_file,
     map_recipe_file_data,
 )
-from pinchbowl.models import Recipe
 from pinchbowl.store import Store
 
 

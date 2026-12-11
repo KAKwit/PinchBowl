@@ -57,9 +57,7 @@ def test_new_only_skips_existing_uid(tmp_xdg: Path, store: Store, tmp_path: Path
     assert recipes["new-2"].title == "Brand New"
 
 
-def test_new_only_session_counts_inserts_only(
-    tmp_xdg: Path, store: Store, tmp_path: Path
-) -> None:
+def test_new_only_session_counts_inserts_only(tmp_xdg: Path, store: Store, tmp_path: Path) -> None:
     store.upsert_recipe(uid="s1", title="Soup", ingredients="stock", instructions="simmer")
     archive = tmp_path / "lib.melarecipes"
     _write_archive(
@@ -93,9 +91,7 @@ def test_fingerprint_skip_and_remember(tmp_path: Path) -> None:
     assert not fingerprint_unchanged(settings, path)
 
 
-def test_new_only_skips_by_canonical_url(
-    tmp_xdg: Path, store: Store, tmp_path: Path
-) -> None:
+def test_new_only_skips_by_canonical_url(tmp_xdg: Path, store: Store, tmp_path: Path) -> None:
     store.upsert_recipe(
         uid="cake-1",
         title="Cake",

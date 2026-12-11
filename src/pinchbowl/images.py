@@ -2,18 +2,24 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import re
 from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, urlopen
 
-from pinchbowl.paths import images_dir, thumbs_dir, version
+from pinchbowl.httpfetch import fetch_bytes
+from pinchbowl.paths import images_dir, thumbs_dir
 from pinchbowl.urls import canonicalize_url
 
+log = logging.getLogger(__name__)
+
 MAX_BYTES = 8 * 1024 * 1024
+# Reject absurd decoded dimensions (decompression bombs); far above phone photos.
+MAX_IMAGE_SIDE = 12_000
+MAX_IMAGE_PIXELS = 50_000_000
 # Square list thumbs (2× the 56px row widget for HiDPI).
 LIST_THUMB_SIDE = 112
 _SAFE_STEM = re.compile(r"[^a-zA-Z0-9._-]+")
@@ -59,6 +65,28 @@ def absolute_image_url(image_url: str, page_url: str = "") -> str:
     return raw
 
 
+def _image_dimensions_ok(path: Path) -> bool:
+    """True when on-disk image metadata is within safe decode limits."""
+    try:
+        import gi
+
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+    except Exception:
+        return True
+    try:
+        fmt, width, height = GdkPixbuf.Pixbuf.get_file_info(str(path))
+    except Exception:
+        return False
+    if fmt is None or width <= 0 or height <= 0:
+        return False
+    if width > MAX_IMAGE_SIDE or height > MAX_IMAGE_SIDE:
+        return False
+    if width * height > MAX_IMAGE_PIXELS:
+        return False
+    return True
+
+
 def _store_image_bytes(data: bytes, stem: str = "") -> str:
     """Write sniffed image bytes into the images dir; return path or \"\"."""
     if len(data) > MAX_BYTES:
@@ -71,6 +99,13 @@ def _store_image_bytes(data: bytes, stem: str = "") -> str:
     out = images_dir() / f"{label}-{digest}.{ext}"
     if not out.exists():
         out.write_bytes(data)
+    if not _image_dimensions_ok(out):
+        try:
+            if out.exists():
+                out.unlink()
+        except OSError:
+            pass
+        return ""
     # Warm the list thumb so the next library paint is cheap.
     try:
         ensure_list_thumb(str(out))
@@ -96,9 +131,7 @@ def list_thumb_path(image_path: str | Path) -> Path | None:
     return thumbs_dir() / f"{_thumb_cache_key(source)}.jpg"
 
 
-def cover_crop_pixbuf(
-    src: Any, width: int, height: int, *, bilinear: Any
-) -> Any | None:
+def cover_crop_pixbuf(src: Any, width: int, height: int, *, bilinear: Any) -> Any | None:
     """Scale and center-crop a pixbuf to exactly ``width``×``height``."""
     sw, sh = src.get_width(), src.get_height()
     if sw <= 0 or sh <= 0 or width <= 0 or height <= 0:
@@ -141,12 +174,13 @@ def ensure_list_thumb(image_path: str | Path) -> str:
     except Exception:
         return ""
 
+    if not _image_dimensions_ok(source):
+        return ""
+
     tmp = thumb.with_suffix(".jpg.tmp")
     try:
         src = GdkPixbuf.Pixbuf.new_from_file(str(source))
-        pixbuf = _cover_square_pixbuf(
-            src, LIST_THUMB_SIDE, bilinear=GdkPixbuf.InterpType.BILINEAR
-        )
+        pixbuf = _cover_square_pixbuf(src, LIST_THUMB_SIDE, bilinear=GdkPixbuf.InterpType.BILINEAR)
         if pixbuf is None:
             return ""
         pixbuf.savev(str(tmp), "jpeg", ["quality"], ["82"])
@@ -297,13 +331,10 @@ def download_image(image_url: str, *, page_url: str = "", stem: str = "") -> str
     url = absolute_image_url(image_url, page_url)
     if not url.startswith("http://") and not url.startswith("https://"):
         return ""
-    req = Request(
-        url,
-        headers={"User-Agent": f"PinchBowl/{version()} (GNOME recipe app)"},
-    )
-    with urlopen(req, timeout=20) as resp:
-        data = resp.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
+    try:
+        data = fetch_bytes(url, max_bytes=MAX_BYTES)
+    except Exception:
+        log.debug("Image download failed for %s", url, exc_info=True)
         return ""
     return _store_image_bytes(data, stem)
 
@@ -350,18 +381,35 @@ def save_data_uri_image(uri: str, *, stem: str = "") -> str:
     return _store_image_bytes(data, stem)
 
 
-def resolve_remote_image(image_url: str, *, page_url: str = "", stem: str = "") -> str:
+def resolve_remote_image(
+    image_url: str,
+    *,
+    page_url: str = "",
+    stem: str = "",
+    fetch_remote: bool = True,
+) -> str:
     """Resolve an http(s) or ``data:`` image URL to a local path, or \"\"."""
     raw = (image_url or "").strip()
     if not raw:
         return ""
     if raw.lower().startswith("data:"):
         return save_data_uri_image(raw, stem=stem)
+    if not fetch_remote:
+        return ""
     return download_image(raw, page_url=page_url, stem=stem)
 
 
-def apply_mapped_image(mapped: dict, *, default_page_url: str = "") -> dict:
-    """Pop ``_image_url`` / ``_page_url`` and set ``image_path`` on a mapped recipe dict."""
+def apply_mapped_image(
+    mapped: dict,
+    *,
+    default_page_url: str = "",
+    fetch_remote: bool = True,
+) -> dict:
+    """Pop ``_image_url`` / ``_page_url`` and set ``image_path`` on a mapped recipe dict.
+
+    When ``fetch_remote`` is False (local file import), only ``data:`` images are
+    stored — http(s) URLs are ignored so the UI thread never blocks on network.
+    """
     out = dict(mapped)
     image_url = str(out.pop("_image_url", "") or "")
     page_url = str(out.pop("_page_url", "") or default_page_url or "")
@@ -369,5 +417,7 @@ def apply_mapped_image(mapped: dict, *, default_page_url: str = "") -> dict:
         out["image_path"] = out.get("image_path") or ""
         return out
     stem = canonicalize_url(page_url) or "recipe"
-    out["image_path"] = resolve_remote_image(image_url, page_url=page_url, stem=stem)
+    out["image_path"] = resolve_remote_image(
+        image_url, page_url=page_url, stem=stem, fetch_remote=fetch_remote
+    )
     return out

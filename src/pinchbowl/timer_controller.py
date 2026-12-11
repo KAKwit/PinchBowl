@@ -188,9 +188,7 @@ class TimerController:
 
         custom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         custom.set_margin_top(4)
-        adj = Gtk.Adjustment(
-            value=3, lower=1, upper=180, step_increment=1, page_increment=5
-        )
+        adj = Gtk.Adjustment(value=3, lower=1, upper=180, step_increment=1, page_increment=5)
         spin = Gtk.SpinButton(adjustment=adj, climb_rate=1, digits=0)
         spin.set_valign(Gtk.Align.CENTER)
         spin.set_width_chars(4)
@@ -254,9 +252,7 @@ class TimerController:
         n = self._manager.count
         if n:
             state.button.add_css_class("pb-timer-active")
-            state.button.set_tooltip_text(
-                f"{n} active timer" + ("" if n == 1 else "s")
-            )
+            state.button.set_tooltip_text(f"{n} active timer" + ("" if n == 1 else "s"))
         else:
             state.button.remove_css_class("pb-timer-active")
             state.button.set_tooltip_text("Timers")

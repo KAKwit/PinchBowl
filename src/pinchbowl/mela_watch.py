@@ -11,6 +11,7 @@ from pinchbowl.store import Store
 
 if TYPE_CHECKING:
     from gi.repository import Gio
+
     from pinchbowl.settings import Settings
 
 IsBusy = Callable[[], bool]
@@ -24,6 +25,7 @@ class _WatchSettings(Protocol):
     mela_watch_size: int
 
     def update(self, notify: bool = True, **values: object) -> None: ...
+
 
 # Debounce Syncthing-style write bursts / delete+create overwrites.
 _DEBOUNCE_MS = 1000

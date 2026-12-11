@@ -14,6 +14,10 @@ from pinchbowl.schema_recipe import (
 )
 
 AI_SOURCE_LABEL = "AI generated"
+# Generous for Schema.org pastes; blocks quadratic scan DoS on huge junk.
+MAX_PASTE_CHARS = 512 * 1024
+# Cap how many `{`/`[` starts we try so extract stays near-linear.
+_MAX_EMBEDDED_STARTS = 64
 
 
 def is_ai_recipe(
@@ -34,6 +38,7 @@ def is_ai_recipe(
         return True
     blob = f"{src} {(source_url or '').strip()}".lower()
     return "ai generated" in blob
+
 
 _FENCE_RE = re.compile(
     r"```(?:json|JSON)?\s*\n?(.*?)\n?```",
@@ -57,14 +62,11 @@ def build_ai_prompt(idea: str = "") -> str:
     """Clipboard prompt: readable recipe plus Schema.org Recipe JSON."""
     idea = (idea or "").strip()
     if idea:
-        lead = (
-            f"Create one complete home-cooking recipe for this idea:\n{idea}\n\n"
-        )
+        lead = f"Create one complete home-cooking recipe for this idea:\n{idea}\n\n"
     else:
         lead = "Create one complete home-cooking recipe of your choice.\n\n"
     return (
-        lead
-        + "Write the recipe in a clear, friendly format I can read "
+        lead + "Write the recipe in a clear, friendly format I can read "
         "(title, short intro, ingredients, step-by-step directions, "
         "servings, and prep/cook times).\n\n"
         "After that, add a fenced JSON code block with the same recipe as a "
@@ -135,6 +137,7 @@ def extract_json_candidates(text: str) -> list[str]:
     add(raw)
 
     # Embedded object/array after prose (e.g. readable recipe then raw JSON).
+    starts = 0
     for i, ch in enumerate(raw):
         if ch not in "{[":
             continue
@@ -142,6 +145,9 @@ def extract_json_candidates(text: str) -> list[str]:
         snippet = raw[i : i + 40]
         if ch == "{" and not re.search(r'"\s*[@a-zA-Z]', snippet):
             continue
+        starts += 1
+        if starts > _MAX_EMBEDDED_STARTS:
+            break
         sliced = _balanced_json_slice_any(raw, i)
         if sliced:
             add(sliced)
@@ -182,9 +188,10 @@ def _map_loaded_json(data: Any) -> PasteParseResult | None:
     mapped = recipe_from_schema(recipe_node)
     if not str(mapped.get("title") or "").strip():
         return None
-    if not str(mapped.get("ingredients") or "").strip() and not str(
-        mapped.get("instructions") or ""
-    ).strip():
+    if (
+        not str(mapped.get("ingredients") or "").strip()
+        and not str(mapped.get("instructions") or "").strip()
+    ):
         return None
 
     return PasteParseResult(
@@ -199,7 +206,17 @@ def parse_ai_paste(text: str) -> PasteParseResult:
     Accepts JSON alone or a readable reply that includes a JSON block.
     Raises ``PasteParseError`` with a short user-facing message on failure.
     """
-    candidates = extract_json_candidates(text)
+    raw = text or ""
+    if len(raw) > MAX_PASTE_CHARS:
+        raise PasteParseError(
+            "Paste is too large. Paste only the AI’s recipe reply (with Schema.org JSON)."
+        )
+    try:
+        candidates = extract_json_candidates(raw)
+    except RecursionError as exc:
+        raise PasteParseError(
+            "Couldn’t parse that paste. Ask the AI for a simpler Schema.org Recipe JSON block."
+        ) from exc
     if not candidates:
         raise PasteParseError(
             "Paste the AI’s reply (readable recipe plus Schema.org JSON). "
@@ -213,7 +230,16 @@ def parse_ai_paste(text: str) -> PasteParseResult:
         except json.JSONDecodeError:
             last_json_error = True
             continue
-        result = _map_loaded_json(data)
+        except RecursionError as exc:
+            raise PasteParseError(
+                "Couldn’t parse that paste. Ask the AI for a simpler Schema.org Recipe JSON block."
+            ) from exc
+        try:
+            result = _map_loaded_json(data)
+        except RecursionError as exc:
+            raise PasteParseError(
+                "Couldn’t parse that paste. Ask the AI for a simpler Schema.org Recipe JSON block."
+            ) from exc
         if result is not None:
             return result
 

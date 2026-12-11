@@ -40,3 +40,41 @@ def test_reset_to_defaults_preserves_welcome_seen(tmp_xdg: Path) -> None:
     settings.reset_to_defaults()
     assert settings.welcome_seen is True
     assert settings.font_size == 15
+
+
+def test_load_ignores_non_object_json(tmp_xdg: Path) -> None:
+    from pinchbowl.paths import settings_path
+
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("[]\n", encoding="utf-8")
+    settings = Settings()
+    assert settings.font_size == DEFAULTS["font_size"]
+
+
+def test_load_ignores_non_finite_numbers(tmp_xdg: Path) -> None:
+    from pinchbowl.paths import settings_path
+
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # 1e400 becomes +inf in json.loads; int(+inf) would OverflowError without guards.
+    path.write_text(
+        '{"font_size": 1e400, "window_width": 1e400, "mela_watch_size": 1e400}\n',
+        encoding="utf-8",
+    )
+    settings = Settings()
+    assert settings.font_size == DEFAULTS["font_size"]
+    assert settings.window_width == 1480
+    assert settings.mela_watch_size == 0
+
+
+def test_save_is_atomic(tmp_xdg: Path) -> None:
+    settings = Settings()
+    settings.update(font_size=18, notify=False)
+    from pinchbowl.paths import settings_path
+
+    path = settings_path()
+    assert path.is_file()
+    assert not path.with_name(path.name + ".tmp").exists()
+    reloaded = Settings()
+    assert reloaded.font_size == 18

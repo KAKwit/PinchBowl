@@ -24,6 +24,7 @@ from pinchbowl.settings import Settings
 from pinchbowl.textutil import decode_entities
 from pinchbowl.timer_controller import TimerController
 from pinchbowl.timer_markup import linkify_step_markup
+from pinchbowl.toasts import plain_toast
 from pinchbowl.urls import openable_url, source_display
 
 # Side column (hero + ingredients) — fixed when beside directions; never
@@ -185,20 +186,15 @@ class RecipeView(Gtk.Box):
         self.on_toggle_favorite: Callable[[bool], None] | None = None
         self.on_edit_tags: Callable[[], None] | None = None
         self.on_set_image: Callable[[str], None] | None = None
+        self.on_toast: Callable[[str], None] | None = None
         self.on_save_notes: Callable[[str], None] | None = None
         self._source_actions = Gio.SimpleActionGroup()
         open_a = Gio.SimpleAction.new("open", None)
-        open_a.connect(
-            "activate", lambda *_: self.on_open_source and self.on_open_source()
-        )
+        open_a.connect("activate", lambda *_: self.on_open_source and self.on_open_source())
         copy_a = Gio.SimpleAction.new("copy", None)
-        copy_a.connect(
-            "activate", lambda *_: self.on_copy_source and self.on_copy_source()
-        )
+        copy_a.connect("activate", lambda *_: self.on_copy_source and self.on_copy_source())
         share_a = Gio.SimpleAction.new("share", None)
-        share_a.connect(
-            "activate", lambda *_: self.on_share_source and self.on_share_source()
-        )
+        share_a.connect("activate", lambda *_: self.on_share_source and self.on_share_source())
         self._source_actions.add_action(open_a)
         self._source_actions.add_action(copy_a)
         self._source_actions.add_action(share_a)
@@ -280,9 +276,7 @@ class RecipeView(Gtk.Box):
         rename_icon = Gtk.Image.new_from_icon_name("document-edit-symbolic")
         rename_icon.set_pixel_size(18)
         self.rename_btn.set_child(rename_icon)
-        self.rename_btn.connect(
-            "clicked", lambda *_: self.on_rename and self.on_rename()
-        )
+        self.rename_btn.connect("clicked", lambda *_: self.on_rename and self.on_rename())
         self.title_row.append(self.title)
         self.title_row.append(self.favorite_btn)
         self.title_row.append(self.rename_btn)
@@ -621,11 +615,7 @@ class RecipeView(Gtk.Box):
             ai_prompt=recipe.ai_prompt,
         )
         site, is_web = source_display(recipe.source_url, recipe.source)
-        url = (
-            ""
-            if is_ai
-            else openable_url(recipe.source_url, recipe.source)
-        )
+        url = "" if is_ai else openable_url(recipe.source_url, recipe.source)
         if is_ai:
             source_tags.append(
                 _meta_chip(
@@ -636,9 +626,7 @@ class RecipeView(Gtk.Box):
                 )
             )
         elif site:
-            icon = (
-                "insert-link-symbolic" if is_web else "x-office-address-book-symbolic"
-            )
+            icon = "insert-link-symbolic" if is_web else "x-office-address-book-symbolic"
             if url:
                 source_tags.append(_source_button(icon, site))
             else:
@@ -794,9 +782,7 @@ class RecipeView(Gtk.Box):
             num.set_width_chars(num_chars)
             num.set_max_width_chars(num_chars)
             num.set_use_markup(True)
-            num.set_markup(
-                f'<span alpha="45%">{GLib.markup_escape_text(marker)}</span>'
-            )
+            num.set_markup(f'<span alpha="45%">{GLib.markup_escape_text(marker)}</span>')
             num.set_halign(Gtk.Align.END)
             num.set_valign(Gtk.Align.START)
             num.set_hexpand(False)
@@ -848,7 +834,9 @@ class RecipeView(Gtk.Box):
         click.connect("released", self._on_checkable_released, widget)
         widget.add_controller(click)
 
-    def _clear_checked_in(self, container: Gtk.Widget, *, except_widget: Gtk.Widget | None = None) -> None:
+    def _clear_checked_in(
+        self, container: Gtk.Widget, *, except_widget: Gtk.Widget | None = None
+    ) -> None:
         child = container.get_first_child()
         while child is not None:
             if child is not except_widget and child.has_css_class("pb-checked"):
@@ -1062,7 +1050,7 @@ class RecipeView(Gtk.Box):
             if not prompt_text:
                 return
             copy_text(copy_btn, prompt_text)
-            toaster.add_toast(Adw.Toast(title="Prompt copied"))
+            toaster.add_toast(plain_toast("Prompt copied"))
 
         copy_btn.connect("clicked", on_copy)
         dialog.present(parent if isinstance(parent, Gtk.Widget) else None)
@@ -1099,23 +1087,16 @@ class RecipeView(Gtk.Box):
 
         def _done(png: bytes | None) -> None:
             if not png:
-                parent = self.get_root()
-                toast_host = parent
-                # Window exposes toaster via callback path; use a transient dialog toast.
-                fail = Adw.AlertDialog(
-                    heading="No image on clipboard",
-                    body="Copy a photo first, then try Paste again.",
-                )
-                fail.add_response("ok", "OK")
-                fail.set_default_response("ok")
-                fail.set_close_response("ok")
-                fail.present(toast_host if isinstance(toast_host, Gtk.Widget) else None)
+                if self.on_toast:
+                    self.on_toast("No image on the clipboard")
                 return
             from pinchbowl.images import save_image_bytes
 
             stem = self.recipe.title if self.recipe else "recipe"
             path = save_image_bytes(png, stem=stem)
             if not path:
+                if self.on_toast:
+                    self.on_toast("Could not use that image (unsupported or too large)")
                 return
             if self.on_set_image:
                 self.on_set_image(path)
@@ -1151,6 +1132,8 @@ class RecipeView(Gtk.Box):
             stored = import_image_file(path, stem=stem)
             if stored and self.on_set_image:
                 self.on_set_image(stored)
+            elif not stored and self.on_toast:
+                self.on_toast("Could not use that image (unsupported or too large)")
 
         dialog.open(parent if isinstance(parent, Gtk.Window) else None, None, on_open)
 
@@ -1196,9 +1179,9 @@ class RecipeView(Gtk.Box):
 
         def on_copy(*_a: object) -> None:
             if copy_image(copy_btn, image_path):
-                toaster.add_toast(Adw.Toast(title="Image copied"))
+                toaster.add_toast(plain_toast("Image copied"))
             else:
-                toaster.add_toast(Adw.Toast(title="Could not copy image"))
+                toaster.add_toast(plain_toast("Could not copy image"))
 
         copy_btn.connect("clicked", on_copy)
         dialog.present(parent if isinstance(parent, Gtk.Widget) else None)

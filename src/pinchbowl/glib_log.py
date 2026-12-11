@@ -27,12 +27,26 @@ def _field_key(field: GLib.LogField) -> str:
     return str(key)
 
 
+def is_benign_log(domain: str, message: str) -> bool:
+    """True when ``domain``/``message`` is known platform noise we silence."""
+    if domain == "Gdk" and "VK_SUBOPTIMAL_KHR" in message:
+        return True
+    if domain == "Gdk" and "gdk_frame_timings_presented()" in message:
+        return True
+    # OverlaySplitView / MultiLayoutView animate through widths slightly
+    # below a child's reported minimum (often 1px). Layout still succeeds.
+    if domain == "Gtk" and "Trying to measure" in message and "needs at least" in message:
+        return True
+    return False
+
+
 def install_benign_gdk_filters() -> None:
-    """Drop GDK's benign Vulkan suboptimal-swapchain warnings.
+    """Drop known-benign GDK/GTK console noise.
 
     Entering/leaving fullscreen often yields ``VK_SUBOPTIMAL_KHR``; GDK still
-    presents successfully. Filter only that message so real Gdk warnings stay
-    visible on the console.
+    presents successfully. Wayland may also warn when presentation timestamps
+    for the same frame disagree by a few ms — common across GTK apps, harmless.
+    Filter only those messages so real warnings stay visible on the console.
     """
 
     def writer(
@@ -42,17 +56,16 @@ def install_benign_gdk_filters() -> None:
     ) -> GLib.LogWriterOutput:
         domain = ""
         message = ""
-        for field in fields:
-            key = _field_key(field)
-            if key == "GLIB_DOMAIN":
-                domain = _field_text(field)
-            elif key == "MESSAGE":
-                message = _field_text(field)
-        if domain == "Gdk" and "VK_SUBOPTIMAL_KHR" in message:
-            return GLib.LogWriterOutput.HANDLED
-        # OverlaySplitView / MultiLayoutView animate through widths slightly
-        # below a child's reported minimum (often 1px). Layout still succeeds.
-        if domain == "Gtk" and "Trying to measure" in message and "needs at least" in message:
+        try:
+            for field in fields:
+                key = _field_key(field)
+                if key == "GLIB_DOMAIN":
+                    domain = _field_text(field)
+                elif key == "MESSAGE":
+                    message = _field_text(field)
+        except Exception:
+            return GLib.log_writer_default(log_level, fields, _user_data)
+        if is_benign_log(domain, message):
             return GLib.LogWriterOutput.HANDLED
         return GLib.log_writer_default(log_level, fields, _user_data)
 

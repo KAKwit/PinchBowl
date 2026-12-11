@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from pinchbowl.images import apply_mapped_image
-from pinchbowl.mela import parse_melarecipe, recipe_to_melarecipe
+from pinchbowl.mela import MAX_RECIPE_BYTES, parse_melarecipe, recipe_to_melarecipe
 from pinchbowl.models import Recipe
 from pinchbowl.schema_recipe import (
     _walk_for_recipe,
@@ -73,11 +73,13 @@ def map_recipe_file_data(data: Any) -> dict[str, Any]:
             mapped = recipe_from_schema(schema_node)
             if not str(mapped.get("title") or "").strip():
                 raise ValueError("Recipe JSON is missing a title")
-            if not str(mapped.get("ingredients") or "").strip() and not str(
-                mapped.get("instructions") or ""
-            ).strip():
+            if (
+                not str(mapped.get("ingredients") or "").strip()
+                and not str(mapped.get("instructions") or "").strip()
+            ):
                 raise ValueError("Recipe JSON has no ingredients or instructions")
-            out = apply_mapped_image(mapped)
+            # File import runs on the UI thread — never fetch remote images here.
+            out = apply_mapped_image(mapped, fetch_remote=False)
             out.pop("tags", None)  # Schema.org file import does not assign tags
             return out
 
@@ -93,6 +95,12 @@ def map_recipe_file_data(data: Any) -> dict[str, Any]:
 
 def import_recipe_file(path: Path, store: Store) -> Recipe:
     """Import one ``.melarecipe`` or Schema.org Recipe JSON file."""
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        raise ValueError(f"Could not read file: {exc}") from exc
+    if size > MAX_RECIPE_BYTES:
+        raise ValueError("Recipe file is too large")
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:

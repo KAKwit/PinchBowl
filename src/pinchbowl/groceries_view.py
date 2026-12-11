@@ -63,9 +63,7 @@ class GroceriesView(Gtk.Box):
         self.clear_all_btn = Gtk.Button(icon_name="user-trash-symbolic")
         self.clear_all_btn.add_css_class("flat")
         self.clear_all_btn.set_tooltip_text("Clear all")
-        self.clear_all_btn.connect(
-            "clicked", lambda *_: self.on_clear_all and self.on_clear_all()
-        )
+        self.clear_all_btn.connect("clicked", lambda *_: self.on_clear_all and self.on_clear_all())
 
         self.menu_btn = Gtk.MenuButton(icon_name="open-menu-symbolic")
         self.menu_btn.add_css_class("flat")
@@ -177,9 +175,7 @@ class GroceriesView(Gtk.Box):
         sort_dir = self._action_group.lookup_action("sort-dir")
         if isinstance(sort_dir, Gio.SimpleAction):
             sort_dir.set_state(
-                GLib.Variant.new_string(
-                    "asc" if self.settings.grocery_sort_ascending else "desc"
-                )
+                GLib.Variant.new_string("asc" if self.settings.grocery_sort_ascending else "desc")
             )
         self._sync_sort_icon()
         self.reload()
@@ -240,9 +236,7 @@ class GroceriesView(Gtk.Box):
         sort_dir = Gio.SimpleAction.new_stateful(
             "sort-dir",
             GLib.VariantType.new("s"),
-            GLib.Variant.new_string(
-                "asc" if self.settings.grocery_sort_ascending else "desc"
-            ),
+            GLib.Variant.new_string("asc" if self.settings.grocery_sort_ascending else "desc"),
         )
         sort_dir.connect("change-state", self._on_sort_dir)
         group.add_action(sort_dir)
@@ -258,9 +252,7 @@ class GroceriesView(Gtk.Box):
         )
         self.sort_btn.set_icon_name(icon)
 
-    def _on_sort_by(
-        self, action: Gio.SimpleAction, value: GLib.Variant | None
-    ) -> None:
+    def _on_sort_by(self, action: Gio.SimpleAction, value: GLib.Variant | None) -> None:
         if value is None:
             return
         key = value.get_string()
@@ -270,9 +262,7 @@ class GroceriesView(Gtk.Box):
         self.settings.update(grocery_sort=key, notify=False)
         self.reload()
 
-    def _on_sort_dir(
-        self, action: Gio.SimpleAction, value: GLib.Variant | None
-    ) -> None:
+    def _on_sort_dir(self, action: Gio.SimpleAction, value: GLib.Variant | None) -> None:
         if value is None:
             return
         direction = value.get_string()
@@ -359,9 +349,7 @@ class GroceriesView(Gtk.Box):
         else:
             row.remove_css_class("pb-grocery-done")
 
-    def _on_toggled(
-        self, check: Gtk.CheckButton, item_id: int, row: Adw.ActionRow
-    ) -> None:
+    def _on_toggled(self, check: Gtk.CheckButton, item_id: int, row: Adw.ActionRow) -> None:
         checked = check.get_active()
         self.store.set_grocery_checked(item_id, checked)
         self._apply_done_style(row, checked)

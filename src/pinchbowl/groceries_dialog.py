@@ -9,8 +9,6 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gtk
 
-from pinchbowl.ingredients import grocery_candidate_lines  # re-export for callers
-
 
 def present_groceries_dialog(
     parent: Gtk.Widget,

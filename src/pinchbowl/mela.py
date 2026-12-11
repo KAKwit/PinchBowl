@@ -2,17 +2,21 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import zipfile
 from pathlib import Path
 from typing import Any
 
-from pinchbowl.images import save_image_bytes
+from pinchbowl.images import MAX_BYTES, save_image_bytes
 from pinchbowl.models import Recipe
 from pinchbowl.store import Store
 from pinchbowl.urls import canonicalize_url, clean_url
 
 _SAFE_FILENAME = re.compile(r"[^\w\s.-]+", re.UNICODE)
+# Uncompressed JSON / zip member size for import (images still capped by MAX_BYTES).
+MAX_RECIPE_BYTES = 32 * 1024 * 1024
+_MAX_B64_CHARS = (MAX_BYTES * 4) // 3 + 4
 
 
 def _as_str(value: Any) -> str:
@@ -26,6 +30,8 @@ def _write_images(images: list[str], stem: str) -> str:
     if not images:
         return ""
     raw = images[0]
+    if len(raw) > _MAX_B64_CHARS:
+        return ""
     try:
         data = base64.b64decode(raw, validate=False)
     except Exception:
@@ -140,16 +146,21 @@ def _melarecipe_member_name(recipe: Recipe, used: set[str]) -> str:
 
 
 def _melarecipe_json_bytes(recipe: Recipe) -> bytes:
-    return (
-        json.dumps(recipe_to_melarecipe(recipe), indent=2, ensure_ascii=False) + "\n"
-    ).encode("utf-8")
+    return (json.dumps(recipe_to_melarecipe(recipe), indent=2, ensure_ascii=False) + "\n").encode(
+        "utf-8"
+    )
 
 
 class MelaExportSession:
-    """Write recipes to a ``.melarecipes`` zip one at a time for progress UI."""
+    """Write recipes to a ``.melarecipes`` zip one at a time for progress UI.
+
+    Writes to a sibling ``.tmp`` file and only replaces ``path`` on success, so
+    cancel/failure never truncates or deletes an existing archive the user chose.
+    """
 
     def __init__(self, path: Path, recipes: list[Recipe]) -> None:
         self.path = path
+        self._tmp_path = path.with_name(path.name + ".tmp")
         self._recipes = list(recipes)
         self._index = 0
         self._exported = 0
@@ -157,7 +168,11 @@ class MelaExportSession:
         self._discard = False
         self._closed = False
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._zf = zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED)
+        try:
+            self._tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self._zf = zipfile.ZipFile(self._tmp_path, "w", compression=zipfile.ZIP_DEFLATED)
 
     @property
     def total(self) -> int:
@@ -179,7 +194,7 @@ class MelaExportSession:
         return self._index, recipe.title
 
     def discard(self) -> None:
-        """Mark the archive for deletion on close (cancel / failure)."""
+        """Mark the temp archive for deletion on close (cancel / failure)."""
         self._discard = True
 
     def close(self) -> None:
@@ -191,9 +206,17 @@ class MelaExportSession:
         finally:
             if self._discard:
                 try:
-                    self.path.unlink(missing_ok=True)
+                    self._tmp_path.unlink(missing_ok=True)
                 except OSError:
                     pass
+            else:
+                try:
+                    os.replace(self._tmp_path, self.path)
+                except OSError:
+                    try:
+                        self._tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     def __enter__(self) -> MelaExportSession:
         return self
@@ -234,6 +257,7 @@ class MelaImportSession:
         self._members: list[str] = []
         self._index = 0
         self._imported = 0
+        self._skipped = 0
         suffix = path.suffix.lower()
         # .melarecipes is a zip; a lone .melarecipe is JSON (not zip).
         if suffix == ".melarecipe":
@@ -254,9 +278,23 @@ class MelaImportSession:
     def imported(self) -> int:
         return self._imported
 
+    @property
+    def skipped(self) -> int:
+        return self._skipped
+
     def _read_member(self, name: str) -> Any:
         if self._zf is not None:
-            return json.loads(self._zf.read(name).decode("utf-8"))
+            info = self._zf.getinfo(name)
+            if info.file_size > MAX_RECIPE_BYTES:
+                raise ValueError(f"Recipe archive member is too large ({info.file_size} bytes)")
+            with self._zf.open(name) as handle:
+                raw = handle.read(MAX_RECIPE_BYTES + 1)
+            if len(raw) > MAX_RECIPE_BYTES:
+                raise ValueError("Recipe archive member is too large")
+            return json.loads(raw.decode("utf-8"))
+        size = self.path.stat().st_size
+        if size > MAX_RECIPE_BYTES:
+            raise ValueError(f"Recipe file is too large ({size} bytes)")
         return json.loads(self.path.read_text(encoding="utf-8"))
 
     def _already_present(self, data: dict[str, Any]) -> bool:
@@ -273,10 +311,22 @@ class MelaImportSession:
         while self._index < len(self._members):
             name = self._members[self._index]
             self._index += 1
-            data = self._read_member(name)
+            try:
+                data = self._read_member(name)
+            except (ValueError, OSError, zipfile.BadZipFile, zipfile.LargeZipFile):
+                if self._single:
+                    raise
+                self._skipped += 1
+                continue
+            except Exception:
+                if self._single:
+                    raise
+                self._skipped += 1
+                continue
             if not isinstance(data, dict):
                 if self._single:
                     raise ValueError("Invalid .melarecipe file")
+                self._skipped += 1
                 continue
             if self.new_only and self._already_present(data):
                 continue

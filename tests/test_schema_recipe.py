@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from pinchbowl.models import Recipe
 from pinchbowl.schema_recipe import (
     extract_recipe_from_html,
     is_schema_recipe,
@@ -9,8 +10,6 @@ from pinchbowl.schema_recipe import (
     recipe_from_schema,
     recipe_to_schema,
 )
-from pinchbowl.models import Recipe
-
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -54,6 +53,8 @@ def test_howto_section_and_roundtrip() -> None:
     }
     mapped = recipe_from_schema(data)
     assert "# Mix" in mapped["instructions"]
+    assert mapped["ingredients"] == "flour"
+    assert mapped["total_time"] == "1hr"
     recipe = Recipe(
         id=1,
         uid="u1",
@@ -65,3 +66,28 @@ def test_howto_section_and_roundtrip() -> None:
     out = recipe_to_schema(recipe)
     assert out["@type"] == "Recipe"
     assert out["name"] == "Bread"
+    assert out["recipeIngredient"] == ["flour"]
+    assert out["totalTime"] == "PT1H"
+
+
+def test_walk_graph_with_type_list() -> None:
+    html = """
+    <html><head><script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {"@type": "WebPage", "name": "Ignore"},
+        {
+          "@type": ["Recipe", "Thing"],
+          "name": "Graph Soup",
+          "recipeIngredient": ["stock"],
+          "recipeInstructions": ["Simmer"]
+        }
+      ]
+    }
+    </script></head><body></body></html>
+    """
+    mapped = extract_recipe_from_html(html, page_url="https://example.test/graph")
+    assert mapped is not None
+    assert mapped["title"] == "Graph Soup"
+    assert "stock" in mapped["ingredients"]

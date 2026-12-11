@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 from html.parser import HTMLParser
+from typing import Any
 
 from pinchbowl.duration import format_duration_text, to_iso8601_duration
 from pinchbowl.images import image_data_uri
@@ -113,9 +113,7 @@ def recipe_from_schema(data: dict[str, Any], page_url: str = "") -> dict[str, An
 
 def recipe_to_schema(recipe: Recipe) -> dict[str, Any]:
     """Serialize a recipe to a Schema.org Recipe JSON object."""
-    ingredients = [
-        line.strip() for line in (recipe.ingredients or "").splitlines() if line.strip()
-    ]
+    ingredients = [line.strip() for line in (recipe.ingredients or "").splitlines() if line.strip()]
     instructions = (recipe.instructions or "").strip()
     out: dict[str, Any] = {
         "@context": "https://schema.org",

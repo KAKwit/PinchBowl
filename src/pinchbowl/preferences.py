@@ -49,15 +49,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
             title="Recipe font",
             subtitle="Typeface for the recipe detail view",
         )
-        self.font_row.set_model(
-            Gtk.StringList.new([font.name for font in self.font_choices])
-        )
+        self.font_row.set_model(Gtk.StringList.new([font.name for font in self.font_choices]))
         font_ids = [font.id for font in self.font_choices]
-        font_index = (
-            font_ids.index(settings.recipe_font)
-            if settings.recipe_font in font_ids
-            else 0
-        )
+        font_index = font_ids.index(settings.recipe_font) if settings.recipe_font in font_ids else 0
         self.font_row.set_selected(font_index)
         self.font_row.set_subtitle(self._font_subtitle(self.font_choices[font_index]))
         self.font_row.connect("notify::selected", self._on_font)
@@ -307,14 +301,10 @@ class PreferencesDialog(Adw.PreferencesDialog):
             self.size_row.set_value(settings.font_size)
             font_ids = [font.id for font in self.font_choices]
             font_index = (
-                font_ids.index(settings.recipe_font)
-                if settings.recipe_font in font_ids
-                else 0
+                font_ids.index(settings.recipe_font) if settings.recipe_font in font_ids else 0
             )
             self.font_row.set_selected(font_index)
-            self.font_row.set_subtitle(
-                self._font_subtitle(self.font_choices[font_index])
-            )
+            self.font_row.set_subtitle(self._font_subtitle(self.font_choices[font_index]))
             self._sync_watch_row()
         finally:
             self._applying = False

@@ -47,9 +47,7 @@ class Application(Adw.Application):
         if display is not None and icons.is_dir():
             Gtk.IconTheme.get_for_display(display).add_search_path(str(icons))
         self.settings.subscribe(self._apply_appearance)
-        Adw.StyleManager.get_default().connect(
-            "notify::dark", lambda *_: self._apply_appearance()
-        )
+        Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self._apply_appearance())
         self._apply_appearance()
         self.store = Store(recipes_db_path())
         self.set_accels_for_action("win.find", ["<Ctrl>f"])
@@ -65,9 +63,7 @@ class Application(Adw.Application):
         stop_alarm = Gio.SimpleAction.new("stop-timer-alarm", None)
         stop_alarm.connect("activate", lambda *_: stop_timer_alarm())
         self.add_action(stop_alarm)
-        open_recipe = Gio.SimpleAction.new(
-            "open-recipe", GLib.VariantType.new("s")
-        )
+        open_recipe = Gio.SimpleAction.new("open-recipe", GLib.VariantType.new("s"))
         open_recipe.connect("activate", self._on_open_recipe)
         self.add_action(open_recipe)
         search_action = Gio.SimpleAction.new("search", GLib.VariantType.new("s"))
@@ -107,16 +103,12 @@ class Application(Adw.Application):
         assert self.window is not None
         return self.window
 
-    def _on_open_recipe(
-        self, _action: Gio.SimpleAction, parameter: GLib.Variant | None
-    ) -> None:
+    def _on_open_recipe(self, _action: Gio.SimpleAction, parameter: GLib.Variant | None) -> None:
         if parameter is None:
             return
         self._activate_recipe_id(parameter.get_string())
 
-    def _on_search_action(
-        self, _action: Gio.SimpleAction, parameter: GLib.Variant | None
-    ) -> None:
+    def _on_search_action(self, _action: Gio.SimpleAction, parameter: GLib.Variant | None) -> None:
         if parameter is None:
             return
         self._ensure_window().apply_library_search(parameter.get_string())

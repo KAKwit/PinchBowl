@@ -91,9 +91,7 @@ class WelcomeDialog(Adw.Dialog):
 
         for index, (icon_name, title, description) in enumerate(SLIDES):
             hero = index == 0
-            self.carousel.append(
-                self._make_page(icon_name, title, description, hero=hero)
-            )
+            self.carousel.append(self._make_page(icon_name, title, description, hero=hero))
 
         dots = Adw.CarouselIndicatorDots()
         dots.set_carousel(self.carousel)

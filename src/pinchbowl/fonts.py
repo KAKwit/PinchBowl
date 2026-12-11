@@ -31,9 +31,7 @@ CURATED_FONTS: tuple[RecipeFont, ...] = (
         "sans",
     ),
     RecipeFont("noto-sans", "Noto Sans", ("Noto Sans", "sans-serif"), "sans"),
-    RecipeFont(
-        "liberation-sans", "Liberation Sans", ("Liberation Sans", "sans-serif"), "sans"
-    ),
+    RecipeFont("liberation-sans", "Liberation Sans", ("Liberation Sans", "sans-serif"), "sans"),
     RecipeFont("ubuntu", "Ubuntu", ("Ubuntu", "sans-serif"), "sans"),
     RecipeFont("literata", "Literata", ("Literata", "serif"), "serif"),
     RecipeFont(
@@ -51,13 +49,9 @@ CURATED_FONTS: tuple[RecipeFont, ...] = (
     ),
     RecipeFont("charter", "Charter", ("Bitstream Charter", "Charter", "serif"), "serif"),
     RecipeFont("adwaita-mono", "Adwaita Mono", ("Adwaita Mono", "monospace"), "mono"),
-    RecipeFont(
-        "source-code-pro", "Source Code Pro", ("Source Code Pro", "monospace"), "mono"
-    ),
+    RecipeFont("source-code-pro", "Source Code Pro", ("Source Code Pro", "monospace"), "mono"),
     RecipeFont("ibm-plex-mono", "IBM Plex Mono", ("IBM Plex Mono", "monospace"), "mono"),
-    RecipeFont(
-        "jetbrains-mono", "JetBrains Mono", ("JetBrains Mono", "monospace"), "mono"
-    ),
+    RecipeFont("jetbrains-mono", "JetBrains Mono", ("JetBrains Mono", "monospace"), "mono"),
     RecipeFont("ubuntu-mono", "Ubuntu Mono", ("Ubuntu Mono", "monospace"), "mono"),
 )
 
@@ -93,9 +87,7 @@ def font_available(font: RecipeFont, installed: set[str] | None = None) -> bool:
         return True
     names = installed if installed is not None else installed_family_names()
     return any(
-        _family_present(family, names)
-        for family in font.families
-        if family.lower() not in GENERIC
+        _family_present(family, names) for family in font.families if family.lower() not in GENERIC
     )
 
 

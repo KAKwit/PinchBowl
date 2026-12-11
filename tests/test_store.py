@@ -135,6 +135,65 @@ def test_set_image_path_unlinks_old(store: Store, tmp_xdg: Path) -> None:
     assert new.exists()
 
 
+def test_list_filters_and_time_sort(store: Store) -> None:
+    fav = store.upsert_recipe(
+        title="Fav",
+        ingredients="a",
+        favorite=True,
+        tags=["Dinner"],
+        total_time="1hr",
+    )
+    plain = store.upsert_recipe(
+        title="Plain",
+        ingredients="b",
+        total_time="30min",
+    )
+    store.upsert_recipe(title="Tagged", ingredients="c", tags=["dinner"])
+
+    favorites = store.list_recipes(filter_key="favorites")
+    assert [r.id for r in favorites] == [fav.id]
+
+    tagged = store.list_recipes(filter_key="tag", tag="dinner")
+    assert {r.title for r in tagged} == {"Fav", "Tagged"}
+
+    untagged = store.list_recipes(filter_key="untagged")
+    assert [r.id for r in untagged] == [plain.id]
+
+    by_time = store.list_recipes(sort="time", ascending=True)
+    assert [r.title for r in by_time[:2]] == ["Plain", "Fav"]
+
+
+def test_setters_and_finders(store: Store) -> None:
+    recipe = store.upsert_recipe(
+        title="Base",
+        ingredients="salt",
+        uid="find-me",
+        source_url="https://example.test/base",
+    )
+    store.set_favorite(recipe.id, True)
+    store.set_tags(recipe.id, ["Soup", "soup", "Lunch"])
+    store.set_title(recipe.id, "  New Title  ")
+    updated = store.get(recipe.id)
+    assert updated is not None
+    assert updated.favorite is True
+    assert updated.title == "New Title"
+    assert set(updated.tags) == {"Soup", "Lunch"}
+    assert store.find_by_uid("find-me") is not None
+    assert store.find_by_canonical_url("example.test/base") is not None
+    assert store.list_recipes(query="Lunch")
+
+
+def test_grocery_check_and_clear(store: Store) -> None:
+    store.add_grocery_items(["milk", "eggs", "", "  "])
+    items = store.list_grocery_items()
+    assert len(items) == 2
+    store.set_grocery_checked(items[0].id, True)
+    assert store.clear_grocery_done() == 1
+    assert len(store.list_grocery_items()) == 1
+    assert store.clear_grocery_all() == 1
+    assert store.list_grocery_items() == []
+
+
 def test_clear_library_clears_groceries(store: Store) -> None:
     store.upsert_recipe(title="R", ingredients="x")
     store.add_grocery_items(["milk", "eggs"])
@@ -256,10 +315,7 @@ def test_notes_column_migration(tmp_xdg: Path) -> None:
     conn.close()
 
     store = Store(db)
-    cols = {
-        str(r["name"])
-        for r in store.conn.execute("PRAGMA table_info(recipes)").fetchall()
-    }
+    cols = {str(r["name"]) for r in store.conn.execute("PRAGMA table_info(recipes)").fetchall()}
     assert "notes" in cols
     recipe = store.get(1)
     assert recipe is not None
@@ -295,8 +351,7 @@ def test_grocery_created_at_migration(tmp_xdg: Path) -> None:
 
     store = Store(db)
     cols = {
-        str(r["name"])
-        for r in store.conn.execute("PRAGMA table_info(grocery_items)").fetchall()
+        str(r["name"]) for r in store.conn.execute("PRAGMA table_info(grocery_items)").fetchall()
     }
     assert "created_at" in cols
     items = store.list_grocery_items(sort="created", ascending=True)
@@ -340,7 +395,10 @@ def test_repairs_bogus_ai_generated_urls(tmp_xdg: Path) -> None:
     assert row is not None
     assert row.source == "AI generated"
     assert row.source_url == ""
-    assert repaired.conn.execute(
-        "SELECT canonical_url FROM recipes WHERE id = ?", (recipe.id,)
-    ).fetchone()[0] == ""
+    assert (
+        repaired.conn.execute(
+            "SELECT canonical_url FROM recipes WHERE id = ?", (recipe.id,)
+        ).fetchone()[0]
+        == ""
+    )
     repaired.close()

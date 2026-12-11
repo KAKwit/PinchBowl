@@ -534,9 +534,7 @@ def _format_amount(
             return f"{left_n}–{right_n}{disp}"
         return f"{left_n}–{right_n} {disp}"
     if len(quantities) > 1 and units == "original":
-        return "/".join(
-            _format_quantity(q, volume_fractions=prefer_frac) for q in quantities
-        )
+        return "/".join(_format_quantity(q, volume_fractions=prefer_frac) for q in quantities)
     return _format_quantity(quantities[0], volume_fractions=prefer_frac)
 
 

@@ -20,10 +20,7 @@ def test_bullets() -> None:
 def test_bold_and_italic() -> None:
     assert notes_to_pango("Use **more** salt") == "Use <b>more</b> salt"
     assert notes_to_pango("A *little* heat") == "A <i>little</i> heat"
-    assert (
-        notes_to_pango("**bold** and *italic*")
-        == "<b>bold</b> and <i>italic</i>"
-    )
+    assert notes_to_pango("**bold** and *italic*") == "<b>bold</b> and <i>italic</i>"
 
 
 def test_escapes_markup() -> None:

@@ -70,6 +70,10 @@ def _split_clean(url: str) -> tuple[str, str, str, str] | None:
         raw = "https://" + raw
     parts = urlsplit(raw)
     scheme = (parts.scheme or "https").lower()
+    # Only http(s) may be stored as browseable / openable source URLs.
+    # Other schemes (smb, sftp, file, custom handlers) must not launch.
+    if scheme not in {"http", "https"}:
+        return None
     host = (parts.hostname or "").lower().removeprefix("www.")
     if not _plausible_host(host):
         return None

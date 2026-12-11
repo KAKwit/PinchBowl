@@ -227,8 +227,51 @@ def test_export_session_discard(tmp_xdg: Path, store: Store, tmp_path: Path) -> 
 
     store.upsert_recipe(title="A", ingredients="a", instructions="b")
     archive = tmp_path / "partial.melarecipes"
+    # Pre-existing archive must survive cancel/discard.
+    archive.write_bytes(b"keep-me")
     session = MelaExportSession(archive, store.list_recipes())
     assert session.export_next() is not None
     session.discard()
     session.close()
-    assert not archive.exists()
+    assert archive.read_bytes() == b"keep-me"
+    assert not archive.with_name(archive.name + ".tmp").exists()
+
+
+def test_import_skips_corrupt_archive_member(tmp_xdg: Path, store: Store, tmp_path: Path) -> None:
+    import zipfile
+
+    from pinchbowl.mela import MelaImportSession
+
+    archive = tmp_path / "mixed.melarecipes"
+    with zipfile.ZipFile(archive, "w") as zf:
+        zf.writestr(
+            "ok.melarecipe",
+            json.dumps(
+                {
+                    "id": "ok",
+                    "title": "Ok",
+                    "ingredients": "a",
+                    "instructions": "b",
+                }
+            ),
+        )
+        zf.writestr("bad.melarecipe", b"not-json")
+
+    with MelaImportSession(archive, store) as session:
+        while session.import_next() is not None:
+            pass
+        assert session.imported == 1
+        assert session.skipped >= 1
+    assert store.count() == 1
+
+
+def test_single_file_too_large_raises(tmp_xdg: Path, store: Store, tmp_path: Path) -> None:
+    from pinchbowl.mela import MAX_RECIPE_BYTES, import_melarecipe_file
+
+    path = tmp_path / "huge.melarecipe"
+    path.write_bytes(b"x" * (MAX_RECIPE_BYTES + 1))
+    try:
+        import_melarecipe_file(path, store)
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert "too large" in str(exc).lower()

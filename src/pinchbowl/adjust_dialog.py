@@ -108,9 +108,7 @@ class AdjustDialog(Adw.PreferencesDialog):
         return 1.0
 
     def _current_units(self) -> str:
-        return {0: "original", 1: "metric", 2: "us"}.get(
-            self._units_row.get_selected(), "original"
-        )
+        return {0: "original", 1: "metric", 2: "us"}.get(self._units_row.get_selected(), "original")
 
     def _servings_subtitle(self, servings: int) -> str:
         if not self._base:

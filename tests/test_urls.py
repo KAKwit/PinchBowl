@@ -28,7 +28,6 @@ def test_empty() -> None:
     assert clean_url("") == ""
 
 
-
 def test_openable_url() -> None:
     assert openable_url("https://a.test/r", "") == "https://a.test/r"
     assert openable_url("", "b.test/path") == "https://b.test/path"
@@ -55,3 +54,17 @@ def test_source_display() -> None:
         False,
     )
     assert source_display("", "vero.cooking/pasta") == ("vero.cooking", True)
+
+
+def test_rejects_non_http_schemes() -> None:
+    assert clean_url("smb://evil.example/share") == ""
+    assert canonicalize_url("smb://evil.example/share") == ""
+    assert openable_url("smb://evil.example/share", "") == ""
+    assert clean_url("file://localhost/etc/passwd") == ""
+    assert openable_url("file://localhost/home/x/evil.desktop", "") == ""
+    assert openable_url("sftp://host.example/path", "") == ""
+    assert openable_url("steam://run/42", "") == ""
+    # Normal http(s) and schemeless hosts still work.
+    assert clean_url("https://a.test/r") == "https://a.test/r"
+    assert clean_url("http://a.test/r") == "http://a.test/r"
+    assert openable_url("", "b.test/path") == "https://b.test/path"

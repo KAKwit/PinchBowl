@@ -10,8 +10,7 @@ def test_strip_parenthetical_notes() -> None:
         == "1 onion, finely chopped"
     )
     assert (
-        strip_parenthetical_notes("50g parmesan (finely grated (sub pecorino))")
-        == "50g parmesan"
+        strip_parenthetical_notes("50g parmesan (finely grated (sub pecorino))") == "50g parmesan"
     )
     assert strip_parenthetical_notes("salt") == "salt"
 
