@@ -16,19 +16,12 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk
 
-
-def _http_uri(uri: str) -> str | None:
-    """Return ``uri`` if it is http(s); otherwise None."""
-    text = (uri or "").strip()
-    lower = text.lower()
-    if lower.startswith("https://") or lower.startswith("http://"):
-        return text
-    return None
+from pinchbowl.urls import http_uri
 
 
 def open_uri(parent: Gtk.Window | None, uri: str) -> None:
     """Open ``uri`` in the default handler (OpenURI portal when sandboxed)."""
-    safe = _http_uri(uri)
+    safe = http_uri(uri)
     if safe is None:
         return
     launcher = Gtk.UriLauncher.new(safe)
@@ -54,7 +47,7 @@ def open_default_browser() -> bool:
 
 def share_uri(parent: Gtk.Window | None, uri: str) -> None:
     """Offer ``uri`` via the OpenURI portal app chooser (ask=True)."""
-    safe = _http_uri(uri)
+    safe = http_uri(uri)
     if safe is None:
         return
     try:

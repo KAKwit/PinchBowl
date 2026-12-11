@@ -2,13 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import gi
-
-gi.require_version("Pango", "1.0")
-gi.require_version("PangoCairo", "1.0")
-
-from gi.repository import PangoCairo
-
 
 @dataclass(frozen=True)
 class RecipeFont:
@@ -70,6 +63,12 @@ def installed_family_names() -> set[str]:
     global _installed
     if _installed is not None:
         return _installed
+    import gi
+
+    gi.require_version("Pango", "1.0")
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import PangoCairo
+
     fontmap = PangoCairo.font_map_get_default()
     names = {family.get_name() for family in fontmap.list_families()}
     _installed = {_normalize(name) for name in names}

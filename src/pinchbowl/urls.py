@@ -113,6 +113,15 @@ def clean_url(url: str) -> str:
     return urlunsplit((scheme, netloc, path, query, ""))
 
 
+def http_uri(uri: str) -> str | None:
+    """Return ``uri`` if it is http(s); otherwise None."""
+    text = (uri or "").strip()
+    lower = text.lower()
+    if lower.startswith("https://") or lower.startswith("http://"):
+        return text
+    return None
+
+
 def openable_url(source_url: str, source: str = "") -> str:
     """Prefer an explicit URL; fall back if `source` looks like one."""
     for candidate in (source_url, source):
