@@ -15,10 +15,16 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 from pinchbowl.adjust_dialog import AdjustDialog
 from pinchbowl.ai_generate_view import AiGenerateView
 from pinchbowl.ai_paste import is_ai_recipe
+from pinchbowl.browser_fetch import PageCheckDialog, webkit_available
 from pinchbowl.cook_view import CookView
 from pinchbowl.groceries_dialog import present_groceries_dialog
 from pinchbowl.groceries_view import GroceriesView
-from pinchbowl.httpfetch import fetch_text, friendly_fetch_error
+from pinchbowl.httpfetch import (
+    fetch_failure_needs_browser,
+    fetch_text,
+    friendly_fetch_error,
+    response_needs_browser,
+)
 from pinchbowl.images import apply_mapped_image
 from pinchbowl.ingredients import grocery_candidate_lines
 from pinchbowl.mela import MelaExportSession, MelaImportSession
@@ -82,6 +88,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._idle_inhibit_cookie = 0
         self._closed = False
         self._url_import_gen = 0
+        self._page_check: PageCheckDialog | None = None
         self._mela_import_gen = 0
         self._mela_export_gen = 0
         self._mela_import_busy = False
@@ -1461,15 +1468,78 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         def work() -> None:
             try:
                 html = fetch_text(url)
-                mapped = extract_recipe_from_html(html, page_url=url)
-                if mapped is not None:
-                    mapped = apply_mapped_image(mapped, default_page_url=url)
-                GLib.idle_add(self._finish_url_import, mapped, gen)
             except Exception as exc:
                 log.debug("URL import failed for %s", url, exc_info=True)
+                if fetch_failure_needs_browser(exc):
+                    GLib.idle_add(self._import_url_via_browser, url, gen)
+                    return
                 GLib.idle_add(self._toast_error, friendly_fetch_error(exc), gen)
+                return
+            if response_needs_browser(html):
+                GLib.idle_add(self._import_url_via_browser, url, gen)
+                return
+            self._import_fetched_html(url, html, gen)
 
         Thread(target=work, daemon=True).start()
+
+    def _import_fetched_html(self, url: str, html: str, gen: int) -> None:
+        try:
+            mapped = extract_recipe_from_html(html, page_url=url)
+            if mapped is not None:
+                mapped = apply_mapped_image(mapped, default_page_url=url)
+        except Exception as exc:
+            log.debug("URL import failed for %s", url, exc_info=True)
+            GLib.idle_add(self._toast_error, friendly_fetch_error(exc), gen)
+            return
+        GLib.idle_add(self._finish_url_import, mapped, gen)
+
+    def _import_url_via_browser(self, url: str, gen: int) -> bool:
+        if self._closed or gen != self._url_import_gen:
+            return False
+        if not webkit_available():
+            self._toast_error(
+                "That site blocked the download (HTTP 403). A browser check needs WebKitGTK.",
+                gen,
+            )
+            return False
+        old = self._page_check
+        self._page_check = None
+        if old is not None:
+            old.close()
+
+        def on_html(html: str) -> None:
+            if self._page_check is dialog:
+                self._page_check = None
+            Thread(
+                target=self._import_fetched_html,
+                args=(url, html, gen),
+                daemon=True,
+            ).start()
+
+        def on_error(message: str) -> None:
+            if self._page_check is dialog:
+                self._page_check = None
+            self._toast_error(message, gen)
+
+        def on_cancel() -> None:
+            if self._page_check is dialog:
+                self._page_check = None
+            self._toast_error("Import cancelled", gen)
+
+        try:
+            dialog = PageCheckDialog(
+                url,
+                on_html=on_html,
+                on_error=on_error,
+                on_cancel=on_cancel,
+            )
+        except Exception as exc:
+            log.debug("Browser check failed to open for %s", url, exc_info=True)
+            self._toast_error(friendly_fetch_error(exc), gen)
+            return False
+        self._page_check = dialog
+        dialog.present_for(self)
+        return False
 
     def _toast(self, message: str) -> None:
         self.toaster.add_toast(plain_toast(message))

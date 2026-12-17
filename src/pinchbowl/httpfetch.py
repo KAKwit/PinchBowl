@@ -32,6 +32,30 @@ def user_agent() -> str:
     return f"PinchBowl/{version()} (GNOME recipe app)"
 
 
+# Some sites reject a download that only sends a User-Agent. Accept and
+# Accept-Language match a normal document request. A 403 after that is a
+# browser check (PerimeterX on The Kitchn) and needs WebKit.
+HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+ACCEPT_LANGUAGE = "en-US,en;q=0.9"
+_BLOCK_MARKERS = (
+    "access to this page has been denied",
+    "perimeterx",
+    "px-captcha",
+    "cf-browser-verification",
+    "/cdn-cgi/challenge-platform/",
+    "just a moment...",
+    "just a moment…",
+)
+
+
+def request_headers() -> dict[str, str]:
+    return {
+        "User-Agent": user_agent(),
+        "Accept": HTML_ACCEPT,
+        "Accept-Language": ACCEPT_LANGUAGE,
+    }
+
+
 def fetch_bytes(
     url: str,
     *,
@@ -42,7 +66,7 @@ def fetch_bytes(
     text = (url or "").strip()
     if not text.lower().startswith("http://") and not text.lower().startswith("https://"):
         raise ValueError("Only http and https URLs are supported")
-    req = Request(text, headers={"User-Agent": user_agent()})
+    req = Request(text, headers=request_headers())
     with _opener.open(req, timeout=timeout) as resp:
         data = resp.read(max_bytes + 1)
     if len(data) > max_bytes:
@@ -58,6 +82,17 @@ def fetch_text(
 ) -> str:
     """GET ``url`` and decode as UTF-8 text (replacement on errors)."""
     return fetch_bytes(url, max_bytes=max_bytes, timeout=timeout).decode("utf-8", errors="replace")
+
+
+def fetch_failure_needs_browser(exc: BaseException) -> bool:
+    """True when a plain download was refused and a browser check may succeed."""
+    return isinstance(exc, HTTPError) and exc.code == 403
+
+
+def response_needs_browser(html: str) -> bool:
+    """True when *html* is a bot-check page rather than the requested document."""
+    sample = (html or "")[:100_000].lower()
+    return any(marker in sample for marker in _BLOCK_MARKERS)
 
 
 def friendly_fetch_error(exc: BaseException) -> str:

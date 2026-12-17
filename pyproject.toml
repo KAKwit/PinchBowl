@@ -1,6 +1,6 @@
 [project]
 name = "pinchbowl"
-version = "1.0.68"
+version = "1.0.69"
 description = "GNOME recipe app inspired by Mela"
 requires-python = ">=3.11"
 license = { text = "GPL-3.0-or-later" }
@@ -27,6 +27,7 @@ omit = [
   "src/pinchbowl/groceries_dialog.py",
   "src/pinchbowl/ai_generate_view.py",
   "src/pinchbowl/adjust_dialog.py",
+  "src/pinchbowl/browser_fetch.py",
   "src/pinchbowl/preferences.py",
   "src/pinchbowl/welcome_dialog.py",
   "src/pinchbowl/sidebar.py",

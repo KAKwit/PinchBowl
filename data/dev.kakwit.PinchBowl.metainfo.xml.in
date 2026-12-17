@@ -54,6 +54,14 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.69" date="2026-12-17">
+      <description>
+        <p>
+          When a site blocks a recipe download, open the page for a browser
+          check and add the recipe once it loads.
+        </p>
+      </description>
+    </release>
     <release version="1.0.68" date="2026-12-11">
       <description>
         <p>
