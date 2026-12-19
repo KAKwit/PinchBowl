@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from pinchbowl.images import apply_mapped_image
-from pinchbowl.mela import MAX_RECIPE_BYTES, parse_melarecipe, recipe_to_melarecipe
+from pinchbowl.mela import parse_melarecipe, recipe_to_melarecipe
 from pinchbowl.models import Recipe
 from pinchbowl.schema_recipe import (
     _walk_for_recipe,
@@ -94,16 +94,10 @@ def map_recipe_file_data(data: Any) -> dict[str, Any]:
 
 
 def import_recipe_file(path: Path, store: Store) -> Recipe:
-    """Import one ``.melarecipe`` or Schema.org Recipe JSON file."""
-    try:
-        size = path.stat().st_size
-    except OSError as exc:
-        raise ValueError(f"Could not read file: {exc}") from exc
-    if size > MAX_RECIPE_BYTES:
-        raise ValueError("Recipe file is too large")
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"Invalid JSON: {exc.msg}") from exc
-    mapped = map_recipe_file_data(data)
-    return store.upsert_recipe(**mapped)
+    """Import one recipe file (Mealie, Mela, Paprika, Schema.org, or Tandoor)."""
+    from pinchbowl.importers import detect_and_import_file
+
+    result = detect_and_import_file(path, store)
+    if result.recipe is None:
+        raise ValueError("No recipes found in that file")
+    return result.recipe

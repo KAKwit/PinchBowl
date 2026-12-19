@@ -19,16 +19,22 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self,
         settings: Settings,
         *,
-        on_import_mela: Callable[[], None] | None = None,
-        on_export_mela: Callable[[], None] | None = None,
+        on_import_recipes: Callable[[], None] | None = None,
+        on_export_library: Callable[[str], None] | None = None,
         on_clear_library: Callable[[], None] | None = None,
         on_defaults_restored: Callable[[], None] | None = None,
         on_mela_watch_changed: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(title="Preferences")
         self.settings = settings
-        self._on_import_mela = on_import_mela
-        self._on_export_mela = on_export_mela
+        self._on_import_recipes = on_import_recipes
+        self._on_export_library = on_export_library
+        self._export_formats = (
+            ("mealie", "Mealie", "Recipe .zip with photos"),
+            ("mela", "Mela", ".melarecipes archive"),
+            ("paprika", "Paprika", ".paprikarecipes archive"),
+            ("tandoor", "Tandoor", "Nested .zip archive"),
+        )
         self._on_clear_library = on_clear_library
         self._on_defaults_restored = on_defaults_restored
         self._on_mela_watch_changed = on_mela_watch_changed
@@ -76,19 +82,19 @@ class PreferencesDialog(Adw.PreferencesDialog):
             title="Library",
             description="Import or export recipes, or remove everything from this device.",
         )
-        mela_row = Adw.ActionRow(
-            title="Import from Mela",
-            subtitle="Duplicates update the existing recipe",
+        import_row = Adw.ActionRow(
+            title="Import recipes",
+            subtitle="Mealie, Mela, Paprika, Schema.org JSON, or Tandoor",
         )
-        mela_btn = Gtk.Button(label="Import")
-        mela_btn.set_valign(Gtk.Align.CENTER)
-        mela_btn.add_css_class("suggested-action")
-        mela_btn.connect("clicked", self._import_mela_clicked)
-        mela_row.add_suffix(mela_btn)
-        mela_row.set_activatable_widget(mela_btn)
-        library.add(mela_row)
+        import_btn = Gtk.Button(label="Import")
+        import_btn.set_valign(Gtk.Align.CENTER)
+        import_btn.add_css_class("suggested-action")
+        import_btn.connect("clicked", self._import_recipes_clicked)
+        import_row.add_suffix(import_btn)
+        import_row.set_activatable_widget(import_btn)
+        library.add(import_row)
 
-        self.watch_row = Adw.ActionRow(title="Watch Mela export")
+        self.watch_row = Adw.ActionRow(title="Watch recipe export")
         watch_choose = Gtk.Button(label="Choose…")
         watch_choose.set_valign(Gtk.Align.CENTER)
         watch_choose.connect("clicked", self._choose_watch_clicked)
@@ -102,12 +108,12 @@ class PreferencesDialog(Adw.PreferencesDialog):
         library.add(self.watch_row)
 
         export_row = Adw.ActionRow(
-            title="Export to Mela",
-            subtitle="Save the whole library as a .melarecipes archive",
+            title="Export Library",
+            subtitle="Save the whole library as a backup archive",
         )
         export_btn = Gtk.Button(label="Export")
         export_btn.set_valign(Gtk.Align.CENTER)
-        export_btn.connect("clicked", self._export_mela_clicked)
+        export_btn.connect("clicked", self._export_library_clicked)
         export_row.add_suffix(export_btn)
         export_row.set_activatable_widget(export_btn)
         library.add(export_row)
@@ -174,18 +180,60 @@ class PreferencesDialog(Adw.PreferencesDialog):
             return
         self.settings.update(font_size=int(row.get_value()))
 
-    def _import_mela_clicked(self, *_args: object) -> None:
-        if self._on_import_mela:
-            self._on_import_mela()
+    def _import_recipes_clicked(self, *_args: object) -> None:
+        if self._on_import_recipes:
+            self._on_import_recipes()
 
-    def _export_mela_clicked(self, *_args: object) -> None:
-        if self._on_export_mela:
-            self._on_export_mela()
+    def _export_library_clicked(self, *_args: object) -> None:
+        if not self._on_export_library:
+            return
+
+        selected = {"fmt": "mela"}
+        group = None
+        listbox = Gtk.ListBox()
+        listbox.add_css_class("boxed-list")
+        listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        for fmt, title, subtitle in self._export_formats:
+            row = Adw.ActionRow(title=title, subtitle=subtitle)
+            check = Gtk.CheckButton()
+            if group is None:
+                group = check
+            else:
+                check.set_group(group)
+            if fmt == "mela":
+                check.set_active(True)
+            def _on_toggled(button: Gtk.CheckButton, key: str = fmt) -> None:
+                if button.get_active():
+                    selected["fmt"] = key
+
+            check.connect("toggled", _on_toggled)
+            row.add_prefix(check)
+            row.set_activatable_widget(check)
+            listbox.append(row)
+
+        dialog = Adw.AlertDialog(
+            heading="Export library",
+            body="Choose a format for the backup archive.",
+        )
+        dialog.set_extra_child(listbox)
+        dialog.add_response("cancel", "Cancel")
+        dialog.add_response("export", "Export")
+        dialog.set_response_appearance("export", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("export")
+        dialog.set_close_response("cancel")
+
+        def on_response(_dialog: Adw.AlertDialog, response: str) -> None:
+            if response != "export" or self._on_export_library is None:
+                return
+            self._on_export_library(selected["fmt"])
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
 
     def _watch_subtitle(self) -> str:
         path = (self.settings.mela_watch_path or "").strip()
         if not path:
-            return "Auto-import new recipes when this file changes"
+            return "Auto-import new recipes when a Mealie, Mela, Paprika, or Tandoor export changes"
         return path
 
     def _sync_watch_row(self) -> None:
@@ -194,13 +242,16 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self.watch_clear.set_sensitive(bool(path))
 
     def _choose_watch_clicked(self, *_args: object) -> None:
-        dialog = Gtk.FileDialog(title="Watch Mela export")
+        dialog = Gtk.FileDialog(title="Watch recipe export")
         filters = Gio.ListStore.new(Gtk.FileFilter)
-        mela = Gtk.FileFilter(name="Mela recipes")
-        mela.add_pattern("*.melarecipe")
-        mela.add_pattern("*.melarecipes")
-        mela.add_pattern("*.json")
-        filters.append(mela)
+        recipes = Gtk.FileFilter(name="Recipe files (JSON, Mealie, Mela, Paprika, Tandoor)")
+        recipes.add_pattern("*.json")
+        recipes.add_pattern("*.melarecipe")
+        recipes.add_pattern("*.melarecipes")
+        recipes.add_pattern("*.paprikarecipe")
+        recipes.add_pattern("*.paprikarecipes")
+        recipes.add_pattern("*.zip")
+        filters.append(recipes)
         all_files = Gtk.FileFilter(name="All files")
         all_files.add_pattern("*")
         filters.append(all_files)

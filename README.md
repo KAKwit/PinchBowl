@@ -61,8 +61,11 @@ meson setup build && meson compile -C build
 ## Import
 
 - **From URL** (Ctrl+N): fetches the page, reads Schema.org `Recipe` JSON-LD, strips tracking query params, downloads the recipe image when present, upserts by canonical URL.
+- **Mealie:** single-recipe `.json`, recipe-export `.zip` (`recipes/<slug>/<slug>.json`), and full backup zips with `database.json`.
 - **Mela:** `.melarecipe` (JSON) and `.melarecipes` (zip of those), per [Mela’s file format](https://mela.recipes/fileformat/index.html).
-- **Recipe file:** import/export a single Schema.org JSON or Melarecipe from the overflow menu.
+- **Paprika:** `.paprikarecipe` (gzip JSON) and `.paprikarecipes` (zip of those).
+- **Tandoor:** nested recipe `.zip` exports (`recipe.json` plus optional image in each inner zip).
+- **Recipe file:** import Mealie, Melarecipe, Paprika, Schema.org JSON, or Tandoor exports from the overflow menu or Preferences **Import recipes**. Export a single recipe as Mealie JSON (`.json`), Mealie zip (`.zip`, includes the photo), Melarecipe (`.melarecipe`), Paprika (`.paprikarecipe`), Schema.org JSON (`.json`), or Tandoor (`.zip`). Preferences **Export Library** writes the whole library as Mealie (`.zip`), Mela (`.melarecipes`), Paprika (`.paprikarecipes`), or Tandoor (`.zip`). Preferences **Watch recipe export** can monitor a Mealie, Mela, Paprika, or Tandoor export and quietly import recipes that are not already in the library.
 - **AI Generate** (sidebar): copy a ready-made prompt, open your default browser (no specific site), paste Schema.org Recipe JSON from any AI, preview, then add to the library. Pinch Bowl does not call an AI itself. The prompt used is saved; click **AI generated** on the recipe to view it. Imports have no photo — click **Add photo** on the recipe to paste or choose an image.
 
 ## Cook

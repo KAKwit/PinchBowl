@@ -11,12 +11,12 @@
   <description>
     <p>
       Pinch Bowl is a focused recipe app for GNOME, inspired by Mela.
-      Browse by tags, import recipes from the web or Mela exports, scale
-      quantities, and cook distraction-free.
+      Browse by tags, import recipes from the web or common recipe-app
+      exports, scale quantities, and cook distraction-free.
     </p>
     <ul>
       <li>Three-pane layout: navigation, recipe list, and recipe detail</li>
-      <li>Import from Schema.org Recipe markup, Mela files, and guided AI paste; export to Mela</li>
+      <li>Import from Mealie, Mela, Paprika, Schema.org Recipe markup, and Tandoor files, plus guided AI paste; export to Mealie, Mela, Paprika, and Tandoor</li>
       <li>Scale servings and convert metric ↔ US units</li>
       <li>Distraction-free cook mode with step focus and kitchen timers</li>
       <li>Shared groceries checklist fed from recipes or free-text items</li>
@@ -54,6 +54,46 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.74" date="2026-12-20">
+      <description>
+        <p>
+          List recipe formats in alphabetical order in menus, Preferences,
+          and help text.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.73" date="2026-12-20">
+      <description>
+        <p>
+          Preferences import and watch now accept Mela, Paprika, Tandoor,
+          and Mealie recipe exports.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.72" date="2026-12-20">
+      <description>
+        <p>
+          Simplify library export in Preferences: choose the backup format
+          when exporting, instead of crowding the Library row.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.71" date="2026-12-20">
+      <description>
+        <p>
+          Export recipes and the whole library to Paprika, Tandoor, and
+          Mealie, alongside Mela and Schema.org JSON.
+        </p>
+      </description>
+    </release>
+    <release version="1.0.70" date="2026-12-20">
+      <description>
+        <p>
+          Import Paprika, Tandoor, and Mealie recipe exports from the
+          overflow menu, alongside Mela and Schema.org JSON.
+        </p>
+      </description>
+    </release>
     <release version="1.0.69" date="2026-12-17">
       <description>
         <p>

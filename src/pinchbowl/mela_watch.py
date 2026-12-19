@@ -1,4 +1,4 @@
-"""Watch a Mela export file and quietly import recipes that are not yet in the library."""
+"""Watch a recipe export file and quietly import recipes that are not yet in the library."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from pinchbowl.mela import MelaImportSession
+from pinchbowl.importers import ImportSession
 from pinchbowl.store import Store
 
 if TYPE_CHECKING:
@@ -68,7 +68,11 @@ def remember_fingerprint(settings: _WatchSettings, path: Path) -> None:
 
 
 class MelaWatch:
-    """Monitor ``settings.mela_watch_path`` and import new recipes on change."""
+    """Monitor ``settings.mela_watch_path`` and import new recipes on change.
+
+    The path may be a Mealie, Mela, Paprika, Schema.org, or Tandoor export.
+    Settings keys stay ``mela_watch_*`` so existing watch paths keep working.
+    """
 
     def __init__(
         self,
@@ -199,9 +203,9 @@ class MelaWatch:
             return
 
         try:
-            session = MelaImportSession(path, self.store, new_only=True)
+            session = ImportSession(path, self.store, new_only=True)
         except Exception as exc:
-            self._on_error(f"Mela watch import failed: {exc}")
+            self._on_error(f"Watch import failed: {exc}")
             return
         if session.total == 0:
             session.close()
@@ -234,7 +238,7 @@ class MelaWatch:
             try:
                 result = session.import_next()
             except Exception as exc:
-                finish(ok=False, message=f"Mela watch import failed: {exc}")
+                finish(ok=False, message=f"Watch import failed: {exc}")
                 return False
             if result is None:
                 finish(ok=True)

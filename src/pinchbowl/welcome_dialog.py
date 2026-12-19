@@ -19,16 +19,17 @@ SLIDES: tuple[tuple[str, str, str], ...] = (
     (
         "insert-link-symbolic",
         "Add recipes",
-        "Add from a website URL, import a recipe file, or use the menu "
-        "actions. Tracking parameters are stripped, and duplicates update "
+        "Add from a website URL, import a recipe file (Mealie, Mela, "
+        "Paprika, Schema.org JSON, or Tandoor), or use the menu actions. "
+        "Tracking parameters are stripped, and duplicates update "
         "the existing recipe.",
     ),
     (
         "emblem-documents-symbolic",
         "Mela",
-        "Import .melarecipe or .melarecipes exports, and export back out. "
-        "In Preferences you can watch a Mela export path to quietly import "
-        "new recipes only.",
+        "Import and export Mealie, Mela, Paprika, and Tandoor files. "
+        "Preferences can import a recipe archive, export the whole library, "
+        "and watch an export path to quietly import new recipes.",
     ),
     (
         "emoji-food-symbolic",

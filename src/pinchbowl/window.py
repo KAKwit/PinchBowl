@@ -17,6 +17,16 @@ from pinchbowl.ai_generate_view import AiGenerateView
 from pinchbowl.ai_paste import is_ai_recipe
 from pinchbowl.browser_fetch import PageCheckDialog, webkit_available
 from pinchbowl.cook_view import CookView
+from pinchbowl.exporters import (
+    MealieExportSession,
+    PaprikaExportSession,
+    TandoorExportSession,
+    ensure_suffix,
+    export_mealie_json_bytes,
+    export_mealie_zip_bytes,
+    export_paprika_bytes,
+    export_tandoor_bytes,
+)
 from pinchbowl.groceries_dialog import present_groceries_dialog
 from pinchbowl.groceries_view import GroceriesView
 from pinchbowl.httpfetch import (
@@ -26,8 +36,9 @@ from pinchbowl.httpfetch import (
     response_needs_browser,
 )
 from pinchbowl.images import apply_mapped_image
+from pinchbowl.importers import ImportSession
 from pinchbowl.ingredients import grocery_candidate_lines
-from pinchbowl.mela import MelaExportSession, MelaImportSession
+from pinchbowl.mela import MelaExportSession
 from pinchbowl.mela_watch import MelaWatch
 from pinchbowl.models import Recipe
 from pinchbowl.pantry_search import (
@@ -43,7 +54,6 @@ from pinchbowl.recipe_io import (
     export_filename,
     export_melarecipe_bytes,
     export_schema_bytes,
-    import_recipe_file,
 )
 from pinchbowl.recipe_row import RecipeRow
 from pinchbowl.recipe_view import RecipeView
@@ -89,10 +99,16 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._closed = False
         self._url_import_gen = 0
         self._page_check: PageCheckDialog | None = None
-        self._mela_import_gen = 0
         self._mela_export_gen = 0
-        self._mela_import_busy = False
-        self._mela_export_session: MelaExportSession | None = None
+        self._file_import_gen = 0
+        self._file_import_busy = False
+        self._export_session: (
+            MelaExportSession
+            | PaprikaExportSession
+            | TandoorExportSession
+            | MealieExportSession
+            | None
+        ) = None
         self._mela_watch: MelaWatch | None = None
         self._welcome_dialog: WelcomeDialog | None = None
         self._welcome_scheduled = False
@@ -220,8 +236,12 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         menu.append("Add from URL…", "win.add-url")
         menu.append("Import recipe…", "win.import-recipe")
         export_menu = Gio.Menu()
+        export_menu.append("Mealie JSON…", "win.export-mealie-json")
+        export_menu.append("Mealie zip…", "win.export-mealie-zip")
         export_menu.append("Melarecipe…", "win.export-melarecipe")
+        export_menu.append("Paprika…", "win.export-paprika")
         export_menu.append("Schema.org JSON…", "win.export-schema")
+        export_menu.append("Tandoor…", "win.export-tandoor")
         menu.append_submenu("Export recipe", export_menu)
         menu.append("Delete recipe", "win.delete-recipe")
         menu.append("Preferences", "win.preferences")
@@ -402,7 +422,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._mela_watch = MelaWatch(
             self.settings,
             self.store,
-            is_busy=lambda: self._mela_import_busy,
+            is_busy=lambda: self._file_import_busy,
             on_imported=self._on_mela_watch_imported,
             on_error=self._on_mela_watch_error,
         )
@@ -463,6 +483,26 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._export_schema_action.connect("activate", lambda *_: self._export_recipe("schema"))
         self.add_action(self._export_schema_action)
 
+        self._export_paprika_action = Gio.SimpleAction.new("export-paprika", None)
+        self._export_paprika_action.connect("activate", lambda *_: self._export_recipe("paprika"))
+        self.add_action(self._export_paprika_action)
+
+        self._export_tandoor_action = Gio.SimpleAction.new("export-tandoor", None)
+        self._export_tandoor_action.connect("activate", lambda *_: self._export_recipe("tandoor"))
+        self.add_action(self._export_tandoor_action)
+
+        self._export_mealie_json_action = Gio.SimpleAction.new("export-mealie-json", None)
+        self._export_mealie_json_action.connect(
+            "activate", lambda *_: self._export_recipe("mealie-json")
+        )
+        self.add_action(self._export_mealie_json_action)
+
+        self._export_mealie_zip_action = Gio.SimpleAction.new("export-mealie-zip", None)
+        self._export_mealie_zip_action.connect(
+            "activate", lambda *_: self._export_recipe("mealie-zip")
+        )
+        self.add_action(self._export_mealie_zip_action)
+
         self._delete_recipe_action = Gio.SimpleAction.new("delete-recipe", None)
         self._delete_recipe_action.connect("activate", lambda *_: self._delete_recipe())
         self.add_action(self._delete_recipe_action)
@@ -488,6 +528,10 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         enabled = self._current_id is not None
         self._export_melarecipe_action.set_enabled(enabled)
         self._export_schema_action.set_enabled(enabled)
+        self._export_paprika_action.set_enabled(enabled)
+        self._export_tandoor_action.set_enabled(enabled)
+        self._export_mealie_json_action.set_enabled(enabled)
+        self._export_mealie_zip_action.set_enabled(enabled)
         self._delete_recipe_action.set_enabled(enabled)
 
     def _sync_sort_icon(self) -> None:
@@ -921,8 +965,8 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     def show_preferences(self) -> None:
         dialog = PreferencesDialog(
             self.settings,
-            on_import_mela=self._import_mela,
-            on_export_mela=self._export_mela,
+            on_import_recipes=self._import_recipe,
+            on_export_library=self._export_library,
             on_clear_library=self._clear_library,
             on_defaults_restored=self._on_defaults_restored,
             on_mela_watch_changed=self._restart_mela_watch,
@@ -1615,9 +1659,13 @@ class PinchBowlWindow(Adw.ApplicationWindow):
     def _import_recipe(self) -> None:
         dialog = Gtk.FileDialog(title="Import recipe")
         filters = Gio.ListStore.new(Gtk.FileFilter)
-        recipes = Gtk.FileFilter(name="Recipe files")
-        recipes.add_pattern("*.melarecipe")
+        recipes = Gtk.FileFilter(name="Recipe files (JSON, Mealie, Mela, Paprika, Tandoor)")
         recipes.add_pattern("*.json")
+        recipes.add_pattern("*.melarecipe")
+        recipes.add_pattern("*.melarecipes")
+        recipes.add_pattern("*.paprikarecipe")
+        recipes.add_pattern("*.paprikarecipes")
+        recipes.add_pattern("*.zip")
         filters.append(recipes)
         all_files = Gtk.FileFilter(name="All files")
         all_files.add_pattern("*")
@@ -1632,10 +1680,37 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if file is None:
                 return
             path = Path(file.get_path() or "")
+            self._run_file_import(path)
+
+        dialog.open(self, None, on_open)
+
+    def _run_file_import(self, path: Path) -> None:
+        if self._file_import_busy or (
+            self._mela_watch is not None and self._mela_watch.importing
+        ):
+            self.toaster.add_toast(plain_toast("An import is already running"))
+            return
+        try:
+            session = ImportSession(path, self.store)
+        except Exception as exc:
+            self.toaster.add_toast(plain_toast(f"Import failed: {exc}"))
+            return
+        if session.total == 0:
+            session.close()
+            self.toaster.add_toast(plain_toast("No recipes found in that file"))
+            return
+
+        if session.total == 1:
             try:
-                recipe = import_recipe_file(path, self.store)
+                session.import_next()
             except Exception as exc:
+                session.close()
                 self.toaster.add_toast(plain_toast(f"Import failed: {exc}"))
+                return
+            recipe = session.last_recipe
+            session.close()
+            if recipe is None:
+                self.toaster.add_toast(plain_toast("Import failed"))
                 return
             self._current_id = recipe.id
             self._sync_selection_actions()
@@ -1643,8 +1718,97 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             self.sidebar.select_filter("all")
             self.refresh()
             self.toaster.add_toast(plain_toast(f"Imported “{recipe.title}”"))
+            return
 
-        dialog.open(self, None, on_open)
+        self._file_import_gen += 1
+        gen = self._file_import_gen
+        self._file_import_busy = True
+        cancelled = False
+        finished = False
+
+        _import_chars = 36
+        progress = Gtk.ProgressBar(show_text=True, hexpand=True)
+        progress.set_fraction(0)
+        progress.set_text(f"0 of {session.total}")
+        status = Gtk.Label(label="Starting…", xalign=0, hexpand=True)
+        status.add_css_class("dim-label")
+        status.set_ellipsize(Pango.EllipsizeMode.END)
+        status.set_width_chars(_import_chars)
+        status.set_max_width_chars(_import_chars)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_margin_top(8)
+        box.set_size_request(320, -1)
+        box.append(status)
+        box.append(progress)
+
+        alert = Adw.AlertDialog(heading="Importing recipes")
+        alert.set_extra_child(box)
+        alert.add_response("cancel", "Cancel")
+        alert.set_close_response("cancel")
+        alert.set_default_response("cancel")
+
+        def finish(message: str) -> None:
+            nonlocal finished
+            if finished:
+                return
+            finished = True
+            self._file_import_busy = False
+            session.close()
+            try:
+                alert.force_close()
+            except Exception:
+                pass
+            if self._closed or gen != self._file_import_gen:
+                return
+            self._filter = ("all", None)
+            self.sidebar.select_filter("all")
+            self.refresh()
+            self.toaster.add_toast(plain_toast(message))
+
+        def on_response(_d: Adw.AlertDialog, response: str) -> None:
+            nonlocal cancelled
+            if response == "cancel" and not finished:
+                cancelled = True
+
+        def step() -> bool:
+            if self._closed or gen != self._file_import_gen:
+                self._file_import_busy = False
+                session.close()
+                return False
+            if cancelled:
+                n = session.imported
+                total = session.total
+                finish(f"Imported {n} of {total} (cancelled)" if n else "Import cancelled")
+                return False
+            try:
+                result = session.import_next()
+            except Exception as exc:
+                finish(f"Import failed: {exc}")
+                return False
+            if result is None:
+                n = session.imported
+                skipped = session.skipped
+                failed = session.failed
+                message = f"Imported {n} recipe" + ("" if n == 1 else "s")
+                extras: list[str] = []
+                if skipped:
+                    extras.append(f"skipped {skipped}")
+                if failed:
+                    extras.append(f"failed {failed}")
+                if extras:
+                    message += ", " + ", ".join(extras)
+                finish(message)
+                return False
+            index, title = result
+            total = session.total
+            progress.set_fraction(index / total if total else 1.0)
+            progress.set_text(f"{index} of {total}")
+            status.set_label(f"Importing “{title}”…")
+            return True
+
+        alert.connect("response", on_response)
+        alert.present(self)
+        GLib.idle_add(step)
 
     def _export_recipe(self, fmt: str) -> None:
         if self._current_id is None:
@@ -1652,18 +1816,60 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         recipe = self.store.get(self._current_id)
         if recipe is None:
             return
-        if fmt == "melarecipe":
-            title = "Export Melarecipe"
-            filename = export_filename(recipe.title, ".melarecipe")
-            payload = export_melarecipe_bytes(recipe)
-            filter_name = "Melarecipe"
-            pattern = "*.melarecipe"
-        else:
-            title = "Export Schema.org JSON"
-            filename = export_filename(recipe.title, ".json")
-            payload = export_schema_bytes(recipe)
-            filter_name = "Schema.org JSON"
-            pattern = "*.json"
+        specs = {
+            "melarecipe": (
+                "Export Melarecipe",
+                ".melarecipe",
+                "Melarecipe",
+                "*.melarecipe",
+                export_melarecipe_bytes,
+            ),
+            "schema": (
+                "Export Schema.org JSON",
+                ".json",
+                "Schema.org JSON",
+                "*.json",
+                export_schema_bytes,
+            ),
+            "paprika": (
+                "Export Paprika recipe",
+                ".paprikarecipe",
+                "Paprika recipe",
+                "*.paprikarecipe",
+                export_paprika_bytes,
+            ),
+            "tandoor": (
+                "Export Tandoor recipe",
+                ".zip",
+                "Tandoor recipe",
+                "*.zip",
+                export_tandoor_bytes,
+            ),
+            "mealie-json": (
+                "Export Mealie JSON",
+                ".json",
+                "Mealie JSON",
+                "*.json",
+                export_mealie_json_bytes,
+            ),
+            "mealie-zip": (
+                "Export Mealie zip",
+                ".zip",
+                "Mealie zip",
+                "*.zip",
+                export_mealie_zip_bytes,
+            ),
+        }
+        spec = specs.get(fmt)
+        if spec is None:
+            return
+        title, suffix, filter_name, pattern, builder = spec
+        filename = export_filename(recipe.title, suffix)
+        try:
+            payload = builder(recipe)
+        except Exception as exc:
+            self.toaster.add_toast(plain_toast(f"Export failed: {exc}"))
+            return
 
         dialog = Gtk.FileDialog(title=title)
         dialog.set_initial_name(filename)
@@ -1683,7 +1889,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 return
             if file is None:
                 return
-            path = Path(file.get_path() or "")
+            path = ensure_suffix(Path(file.get_path() or ""), suffix)
             try:
                 path.write_bytes(payload)
             except OSError as exc:
@@ -1693,140 +1899,37 @@ class PinchBowlWindow(Adw.ApplicationWindow):
 
         dialog.save(self, None, on_save)
 
-    def _import_mela(self) -> None:
-        dialog = Gtk.FileDialog(title="Import Mela recipes")
-        filters = Gio.ListStore.new(Gtk.FileFilter)
-        mela = Gtk.FileFilter(name="Mela recipes")
-        mela.add_pattern("*.melarecipe")
-        mela.add_pattern("*.melarecipes")
-        mela.add_pattern("*.json")
-        filters.append(mela)
-        all_files = Gtk.FileFilter(name="All files")
-        all_files.add_pattern("*")
-        filters.append(all_files)
-        dialog.set_filters(filters)
-
-        def on_open(_d: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
-            try:
-                file = dialog.open_finish(result)
-            except GLib.Error:
-                return
-            if file is None:
-                return
-            path = Path(file.get_path() or "")
-            self._run_mela_import(path)
-
-        dialog.open(self, None, on_open)
-
-    def _run_mela_import(self, path: Path) -> None:
-        if self._mela_import_busy or (self._mela_watch is not None and self._mela_watch.importing):
-            self.toaster.add_toast(plain_toast("A Mela import is already running"))
-            return
-        try:
-            session = MelaImportSession(path, self.store)
-        except Exception as exc:
-            self.toaster.add_toast(plain_toast(f"Import failed: {exc}"))
-            return
-        if session.total == 0:
-            session.close()
-            self.toaster.add_toast(plain_toast("No recipes found in that file"))
-            return
-
-        self._mela_import_gen += 1
-        gen = self._mela_import_gen
-        self._mela_import_busy = True
-        cancelled = False
-        finished = False
-
-        # Fixed width so long recipe titles ellipsize instead of resizing the dialog.
-        _import_chars = 36
-        progress = Gtk.ProgressBar(show_text=True, hexpand=True)
-        progress.set_fraction(0)
-        progress.set_text(f"0 of {session.total}")
-        status = Gtk.Label(label="Starting…", xalign=0, hexpand=True)
-        status.add_css_class("dim-label")
-        status.set_ellipsize(Pango.EllipsizeMode.END)
-        status.set_width_chars(_import_chars)
-        status.set_max_width_chars(_import_chars)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.set_margin_top(8)
-        box.set_size_request(320, -1)
-        box.append(status)
-        box.append(progress)
-
-        alert = Adw.AlertDialog(heading="Importing Mela recipes")
-        alert.set_extra_child(box)
-        alert.add_response("cancel", "Cancel")
-        alert.set_close_response("cancel")
-        alert.set_default_response("cancel")
-
-        def finish(message: str) -> None:
-            nonlocal finished
-            if finished:
-                return
-            finished = True
-            self._mela_import_busy = False
-            session.close()
-            try:
-                alert.force_close()
-            except Exception:
-                pass
-            if self._closed or gen != self._mela_import_gen:
-                return
-            self.refresh()
-            self.toaster.add_toast(plain_toast(message))
-
-        def on_response(_d: Adw.AlertDialog, response: str) -> None:
-            nonlocal cancelled
-            if response == "cancel" and not finished:
-                cancelled = True
-
-        def step() -> bool:
-            if self._closed or gen != self._mela_import_gen:
-                self._mela_import_busy = False
-                session.close()
-                return False
-            if cancelled:
-                n = session.imported
-                total = session.total
-                finish(f"Imported {n} of {total} (cancelled)" if n else "Import cancelled")
-                return False
-            try:
-                result = session.import_next()
-            except Exception as exc:
-                finish(f"Import failed: {exc}")
-                return False
-            if result is None:
-                n = session.imported
-                skipped = session.skipped
-                message = f"Imported {n} recipe" + ("" if n == 1 else "s")
-                if skipped:
-                    message += f", skipped {skipped}"
-                finish(message)
-                return False
-            index, title = result
-            total = session.total
-            progress.set_fraction(index / total if total else 1.0)
-            progress.set_text(f"{index} of {total}")
-            status.set_label(f"Importing “{title}”…")
-            return True
-
-        alert.connect("response", on_response)
-        alert.present(self)
-        GLib.idle_add(step)
-
-    def _export_mela(self) -> None:
+    def _export_library(self, fmt: str = "mela") -> None:
         recipes = self.store.list_recipes(sort="title", ascending=True)
         if not recipes:
             self.toaster.add_toast(plain_toast("No recipes to export"))
             return
 
-        dialog = Gtk.FileDialog(title="Export Mela recipes")
-        dialog.set_initial_name("Pinch Bowl Recipes.melarecipes")
+        specs = {
+            "mela": (
+                "Export Mela recipes",
+                "Pinch Bowl Recipes.melarecipes",
+                ".melarecipes",
+                "Mela recipes",
+            ),
+            "paprika": (
+                "Export Paprika recipes",
+                "Pinch Bowl Recipes.paprikarecipes",
+                ".paprikarecipes",
+                "Paprika recipes",
+            ),
+            "tandoor": ("Export Tandoor recipes", "Pinch Bowl Recipes.zip", ".zip", "Tandoor recipes"),
+            "mealie": ("Export Mealie recipes", "Pinch Bowl Recipes.zip", ".zip", "Mealie recipes"),
+        }
+        spec = specs.get(fmt) or specs["mela"]
+        title, initial_name, suffix, filter_name = spec
+
+        dialog = Gtk.FileDialog(title=title)
+        dialog.set_initial_name(initial_name)
         filters = Gio.ListStore.new(Gtk.FileFilter)
-        mela = Gtk.FileFilter(name="Mela recipes")
-        mela.add_pattern("*.melarecipes")
-        filters.append(mela)
+        chosen = Gtk.FileFilter(name=filter_name)
+        chosen.add_pattern(f"*{suffix}")
+        filters.append(chosen)
         all_files = Gtk.FileFilter(name="All files")
         all_files.add_pattern("*")
         filters.append(all_files)
@@ -1839,21 +1942,28 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 return
             if file is None:
                 return
-            path = Path(file.get_path() or "")
-            if path.suffix.lower() != ".melarecipes":
-                path = path.with_suffix(".melarecipes")
-            self._run_mela_export(path, recipes)
+            path = ensure_suffix(Path(file.get_path() or ""), suffix)
+            self._run_library_export(path, recipes, fmt if fmt in specs else "mela")
 
         dialog.save(self, None, on_save)
 
-    def _run_mela_export(self, path: Path, recipes: list) -> None:
+    def _library_export_session(self, path: Path, recipes: list, fmt: str):
+        if fmt == "paprika":
+            return PaprikaExportSession(path, recipes)
+        if fmt == "tandoor":
+            return TandoorExportSession(path, recipes)
+        if fmt == "mealie":
+            return MealieExportSession(path, recipes)
+        return MelaExportSession(path, recipes)
+
+    def _run_library_export(self, path: Path, recipes: list, fmt: str) -> None:
         try:
-            session = MelaExportSession(path, recipes)
+            session = self._library_export_session(path, recipes, fmt)
         except Exception as exc:
             self.toaster.add_toast(plain_toast(f"Export failed: {exc}"))
             return
 
-        self._mela_export_session = session
+        self._export_session = session
         self._mela_export_gen += 1
         gen = self._mela_export_gen
         cancelled = False
@@ -1874,7 +1984,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         box.append(status)
         box.append(progress)
 
-        alert = Adw.AlertDialog(heading="Exporting Mela recipes")
+        alert = Adw.AlertDialog(heading="Exporting recipes")
         alert.set_extra_child(box)
         alert.add_response("cancel", "Cancel")
         alert.set_close_response("cancel")
@@ -1888,8 +1998,8 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if discard:
                 session.discard()
             session.close()
-            if self._mela_export_session is session:
-                self._mela_export_session = None
+            if self._export_session is session:
+                self._export_session = None
             try:
                 alert.force_close()
             except Exception:
@@ -1907,8 +2017,8 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             if self._closed or gen != self._mela_export_gen:
                 session.discard()
                 session.close()
-                if self._mela_export_session is session:
-                    self._mela_export_session = None
+                if self._export_session is session:
+                    self._export_session = None
                 return False
             if cancelled:
                 finish("Export cancelled", discard=True)
@@ -2261,9 +2371,9 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._closed = True
         if self._mela_watch is not None:
             self._mela_watch.stop()
-        export = self._mela_export_session
+        export = self._export_session
         if export is not None:
-            self._mela_export_session = None
+            self._export_session = None
             self._mela_export_gen += 1
             export.discard()
             export.close()
