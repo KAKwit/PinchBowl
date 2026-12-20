@@ -139,7 +139,9 @@ def parse_tandoor_recipe(
     steps = [step for _order, step in indexed]
 
     ingredient_steps = [
-        step for step in steps if isinstance(step.get("ingredients"), list) and step.get("ingredients")
+        step
+        for step in steps
+        if isinstance(step.get("ingredients"), list) and step.get("ingredients")
     ]
     use_headers = len(ingredient_steps) > 1
 

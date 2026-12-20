@@ -1685,9 +1685,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         dialog.open(self, None, on_open)
 
     def _run_file_import(self, path: Path) -> None:
-        if self._file_import_busy or (
-            self._mela_watch is not None and self._mela_watch.importing
-        ):
+        if self._file_import_busy or (self._mela_watch is not None and self._mela_watch.importing):
             self.toaster.add_toast(plain_toast("An import is already running"))
             return
         try:
@@ -1918,7 +1916,12 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 ".paprikarecipes",
                 "Paprika recipes",
             ),
-            "tandoor": ("Export Tandoor recipes", "Pinch Bowl Recipes.zip", ".zip", "Tandoor recipes"),
+            "tandoor": (
+                "Export Tandoor recipes",
+                "Pinch Bowl Recipes.zip",
+                ".zip",
+                "Tandoor recipes",
+            ),
             "mealie": ("Export Mealie recipes", "Pinch Bowl Recipes.zip", ".zip", "Mealie recipes"),
         }
         spec = specs.get(fmt) or specs["mela"]

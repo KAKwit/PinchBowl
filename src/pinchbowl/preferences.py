@@ -202,6 +202,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
                 check.set_group(group)
             if fmt == "mela":
                 check.set_active(True)
+
             def _on_toggled(button: Gtk.CheckButton, key: str = fmt) -> None:
                 if button.get_active():
                     selected["fmt"] = key

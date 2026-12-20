@@ -185,9 +185,7 @@ class ImportSession:
                 if not is_tandoor_outer_member(name):
                     continue
                 try:
-                    raw = read_zip_member(
-                        self._zf, name, max_bytes=MAX_ARCHIVE_UNCOMPRESSED
-                    )
+                    raw = read_zip_member(self._zf, name, max_bytes=MAX_ARCHIVE_UNCOMPRESSED)
                 except ValueError:
                     continue
                 if inner_zip_has_recipe(raw):
@@ -198,9 +196,7 @@ class ImportSession:
             lowered = [normalize_zip_name(n).lower() for n in names]
             if "database.json" in lowered:
                 db_name = next(n for n in names if normalize_zip_name(n).lower() == "database.json")
-                raw = read_zip_member(
-                    self._zf, db_name, max_bytes=MAX_ARCHIVE_UNCOMPRESSED
-                )
+                raw = read_zip_member(self._zf, db_name, max_bytes=MAX_ARCHIVE_UNCOMPRESSED)
                 try:
                     database = json.loads(raw.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -302,9 +298,7 @@ class ImportSession:
             return parse_paprika(load_paprika_object(raw))
         if self._kind == "tandoor":
             assert self._zf is not None
-            raw = read_zip_member(
-                self._zf, str(item), max_bytes=MAX_ARCHIVE_UNCOMPRESSED
-            )
+            raw = read_zip_member(self._zf, str(item), max_bytes=MAX_ARCHIVE_UNCOMPRESSED)
             fallback = Path(normalize_zip_name(str(item))).stem
             return parse_tandoor_inner_zip(raw, fallback_id=fallback)
         if self._kind == "mealie" and isinstance(item, dict):

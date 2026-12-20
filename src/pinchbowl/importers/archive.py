@@ -75,9 +75,7 @@ def zip_namelist(zf: zipfile.ZipFile) -> list[str]:
     return [info.filename for info in zf.infolist() if not skip_zip_name(info.filename)]
 
 
-def read_zip_member(
-    zf: zipfile.ZipFile, name: str, *, max_bytes: int = MAX_RECIPE_BYTES
-) -> bytes:
+def read_zip_member(zf: zipfile.ZipFile, name: str, *, max_bytes: int = MAX_RECIPE_BYTES) -> bytes:
     if skip_zip_name(name):
         raise ValueError("Unsafe archive member")
     try:

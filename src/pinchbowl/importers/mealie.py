@@ -339,15 +339,9 @@ def backup_recipe_payloads(database: dict[str, Any]) -> list[dict[str, Any]]:
     foods = _index_by_id(database.get("ingredients_foods") or database.get("foods"))
     units = _index_by_id(database.get("ingredients_units") or database.get("units"))
     tags = _index_by_id(database.get("tags"))
-    categories = _index_by_id(
-        database.get("categories") or database.get("recipe_categories")
-    )
+    categories = _index_by_id(database.get("categories") or database.get("recipe_categories"))
     tag_links = database.get("recipes_to_tags") or database.get("recipe_tags") or []
-    cat_links = (
-        database.get("recipes_to_categories")
-        or database.get("recipes_categories")
-        or []
-    )
+    cat_links = database.get("recipes_to_categories") or database.get("recipes_categories") or []
 
     payloads: list[dict[str, Any]] = []
     for recipe in recipes:
@@ -357,9 +351,7 @@ def backup_recipe_payloads(database: dict[str, Any]) -> list[dict[str, Any]]:
         data = dict(recipe)
         if _ingredient_list(data) is None and recipe_id:
             rows = sorted(ingredients.get(recipe_id, []), key=_position)
-            data["recipeIngredient"] = [
-                _hydrate_ingredient(row, foods, units) for row in rows
-            ]
+            data["recipeIngredient"] = [_hydrate_ingredient(row, foods, units) for row in rows]
         if _instruction_list(data) is None and recipe_id:
             rows = sorted(instructions.get(recipe_id, []), key=_position)
             data["recipeInstructions"] = rows

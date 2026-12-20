@@ -79,9 +79,7 @@ def recipe_to_mealie(recipe: Recipe, *, slug: str | None = None) -> dict[str, An
         "tags": [{"name": tag, "slug": slugify(tag)} for tag in recipe.tags],
         "recipeCategory": [],
         "recipeIngredient": _mealie_ingredients(recipe),
-        "recipeInstructions": [
-            {"title": "", "text": step} for step in instruction_lines(recipe)
-        ],
+        "recipeInstructions": [{"title": "", "text": step} for step in instruction_lines(recipe)],
     }
 
 
