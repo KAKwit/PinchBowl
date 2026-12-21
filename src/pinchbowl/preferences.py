@@ -30,6 +30,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._on_import_recipes = on_import_recipes
         self._on_export_library = on_export_library
         self._export_formats = (
+            ("markdown", "Markdown", ".zip of .md recipes and photos"),
             ("mealie", "Mealie", "Recipe .zip with photos"),
             ("mela", "Mela", ".melarecipes archive"),
             ("paprika", "Paprika", ".paprikarecipes archive"),

@@ -27,7 +27,8 @@ SLIDES: tuple[tuple[str, str, str], ...] = (
     (
         "emblem-documents-symbolic",
         "Mela",
-        "Import and export Mealie, Mela, Paprika, and Tandoor files. "
+        "Import Mealie, Mela, Paprika, and Tandoor files, and export "
+        "Markdown, Mealie, Mela, Paprika, and Tandoor. "
         "Preferences can import a recipe archive, export the whole library, "
         "and watch an export path to quietly import new recipes.",
     ),

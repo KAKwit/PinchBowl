@@ -16,7 +16,7 @@
     </p>
     <ul>
       <li>Three-pane layout: navigation, recipe list, and recipe detail</li>
-      <li>Import from Mealie, Mela, Paprika, Schema.org Recipe markup, and Tandoor files, plus guided AI paste; export to Mealie, Mela, Paprika, and Tandoor</li>
+      <li>Import from Mealie, Mela, Paprika, Schema.org Recipe markup, and Tandoor files, plus guided AI paste; export to Markdown, Mealie, Mela, Paprika, and Tandoor</li>
       <li>Scale servings and convert metric ↔ US units</li>
       <li>Distraction-free cook mode with step focus and kitchen timers</li>
       <li>Shared groceries checklist fed from recipes or free-text items</li>
@@ -54,6 +54,14 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.0.75" date="2026-12-21">
+      <description>
+        <p>
+          Export a recipe or the whole library as a Markdown zip with
+          photos.
+        </p>
+      </description>
+    </release>
     <release version="1.0.74" date="2026-12-20">
       <description>
         <p>

@@ -18,10 +18,12 @@ from pinchbowl.ai_paste import is_ai_recipe
 from pinchbowl.browser_fetch import PageCheckDialog, webkit_available
 from pinchbowl.cook_view import CookView
 from pinchbowl.exporters import (
+    MarkdownExportSession,
     MealieExportSession,
     PaprikaExportSession,
     TandoorExportSession,
     ensure_suffix,
+    export_markdown_zip_bytes,
     export_mealie_json_bytes,
     export_mealie_zip_bytes,
     export_paprika_bytes,
@@ -107,6 +109,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             | PaprikaExportSession
             | TandoorExportSession
             | MealieExportSession
+            | MarkdownExportSession
             | None
         ) = None
         self._mela_watch: MelaWatch | None = None
@@ -236,6 +239,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         menu.append("Add from URL…", "win.add-url")
         menu.append("Import recipe…", "win.import-recipe")
         export_menu = Gio.Menu()
+        export_menu.append("Markdown zip…", "win.export-markdown")
         export_menu.append("Mealie JSON…", "win.export-mealie-json")
         export_menu.append("Mealie zip…", "win.export-mealie-zip")
         export_menu.append("Melarecipe…", "win.export-melarecipe")
@@ -503,6 +507,10 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         )
         self.add_action(self._export_mealie_zip_action)
 
+        self._export_markdown_action = Gio.SimpleAction.new("export-markdown", None)
+        self._export_markdown_action.connect("activate", lambda *_: self._export_recipe("markdown"))
+        self.add_action(self._export_markdown_action)
+
         self._delete_recipe_action = Gio.SimpleAction.new("delete-recipe", None)
         self._delete_recipe_action.connect("activate", lambda *_: self._delete_recipe())
         self.add_action(self._delete_recipe_action)
@@ -532,6 +540,7 @@ class PinchBowlWindow(Adw.ApplicationWindow):
         self._export_tandoor_action.set_enabled(enabled)
         self._export_mealie_json_action.set_enabled(enabled)
         self._export_mealie_zip_action.set_enabled(enabled)
+        self._export_markdown_action.set_enabled(enabled)
         self._delete_recipe_action.set_enabled(enabled)
 
     def _sync_sort_icon(self) -> None:
@@ -1857,6 +1866,13 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 "*.zip",
                 export_mealie_zip_bytes,
             ),
+            "markdown": (
+                "Export Markdown zip",
+                ".zip",
+                "Markdown zip",
+                "*.zip",
+                export_markdown_zip_bytes,
+            ),
         }
         spec = specs.get(fmt)
         if spec is None:
@@ -1923,6 +1939,12 @@ class PinchBowlWindow(Adw.ApplicationWindow):
                 "Tandoor recipes",
             ),
             "mealie": ("Export Mealie recipes", "Pinch Bowl Recipes.zip", ".zip", "Mealie recipes"),
+            "markdown": (
+                "Export Markdown recipes",
+                "Pinch Bowl Recipes.zip",
+                ".zip",
+                "Markdown recipes",
+            ),
         }
         spec = specs.get(fmt) or specs["mela"]
         title, initial_name, suffix, filter_name = spec
@@ -1957,6 +1979,8 @@ class PinchBowlWindow(Adw.ApplicationWindow):
             return TandoorExportSession(path, recipes)
         if fmt == "mealie":
             return MealieExportSession(path, recipes)
+        if fmt == "markdown":
+            return MarkdownExportSession(path, recipes)
         return MelaExportSession(path, recipes)
 
     def _run_library_export(self, path: Path, recipes: list, fmt: str) -> None:
